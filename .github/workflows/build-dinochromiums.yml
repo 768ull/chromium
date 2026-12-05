@@ -26,9 +26,10 @@ concurrency:
 
 jobs:
   build:
-    # Reuse the persistent Chromium Android builder already documented by this repository.
-    runs-on: [self-hosted, chromium-builder]
-    timeout-minutes: 90
+    # This app bundles the original Dino TypeScript game; it does not compile
+    # the full Chromium browser engine, so a standard hosted runner is enough.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout only the game and app sources
         uses: actions/checkout@v4
@@ -101,38 +102,29 @@ jobs:
           test -x "$APKSIGNER" || { echo "apksigner not found in Android build-tools 36.0.0" >&2; exit 1; }
 
           KEY_ALIAS="${DINO_KEY_ALIAS_SECRET:-dinochromiums}"
+          KEYSTORE="$RUNNER_TEMP/dinochromiums-release.p12"
+
           if [ -n "${DINO_KEYSTORE_B64:-}" ]; then
             : "${DINO_KEYSTORE_PASSWORD:?DINOCHROMIUMS_KEYSTORE_PASSWORD secret is required}"
-            KEYSTORE="$RUNNER_TEMP/dinochromiums-release.p12"
             printf '%s' "$DINO_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
             STORE_PASSWORD="$DINO_KEYSTORE_PASSWORD"
             KEY_PASSWORD="${DINO_KEY_PASSWORD_SECRET:-$STORE_PASSWORD}"
           else
-            # Keep a project-specific release key on the persistent self-hosted
-            # builder; never commit a private key or password to this public repo.
-            KEY_DIR="$HOME/keystores"
-            KEYSTORE="$KEY_DIR/dinochromiums-release.p12"
-            PASSWORD_FILE="$KEY_DIR/.dinochromiums-release-password"
-            mkdir -p "$KEY_DIR"
-            chmod 700 "$KEY_DIR"
-
-            if [ ! -s "$KEYSTORE" ] || [ ! -s "$PASSWORD_FILE" ]; then
-              STORE_PASSWORD="$(openssl rand -hex 32)"
-              keytool -genkeypair -noprompt -v \
-                -keystore "$KEYSTORE" \
-                -storetype PKCS12 \
-                -storepass "$STORE_PASSWORD" \
-                -keypass "$STORE_PASSWORD" \
-                -alias dinochromiums \
-                -keyalg RSA -keysize 3072 -validity 10000 \
-                -dname "CN=Dinochromiums, O=768ull, C=BR"
-              umask 077
-              printf '%s' "$STORE_PASSWORD" > "$PASSWORD_FILE"
-              chmod 600 "$KEYSTORE" "$PASSWORD_FILE"
-            else
-              STORE_PASSWORD="$(cat "$PASSWORD_FILE")"
-            fi
+            # First build remains installable even before the owner adds a
+            # persistent keystore secret. This temporary key cannot sign a
+            # future in-place update; save a permanent keystore in Actions
+            # secrets before publishing subsequent releases.
+            echo "::warning::No persistent keystore secrets configured. This build uses a temporary signing key; future updates require the same keystore."
+            STORE_PASSWORD="$(openssl rand -hex 32)"
             KEY_PASSWORD="$STORE_PASSWORD"
+            keytool -genkeypair -noprompt -v \
+              -keystore "$KEYSTORE" \
+              -storetype PKCS12 \
+              -storepass "$STORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname "CN=Dinochromiums, O=768ull, C=BR"
           fi
 
           UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
