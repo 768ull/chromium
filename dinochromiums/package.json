@@ -1,0 +1,11 @@
+{
+  "name": "dinochromiums-game-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:game": "node scripts/build-dino.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
