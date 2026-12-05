@@ -20,10 +20,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: dinochromiums-release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build:
     # This app bundles the original Dino TypeScript game; it does not compile
