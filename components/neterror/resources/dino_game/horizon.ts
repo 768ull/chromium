@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 import {assert} from 'chrome://resources/js/assert.js';
 
-import {BackgroundEl, getGlobalConfig as getBackgroundElGlobalConfig, setGlobalConfig as setBackgroundElGlobalConfig} from './background_el.js';
+import {BackgroundEl, setGlobalConfig as setBackgroundElGlobalConfig} from './background_el.js';
 import {Cloud} from './cloud.js';
 import type {Dimensions} from './dimensions.js';
 import type {ConfigProvider} from './game_config.js';
@@ -24,21 +24,18 @@ export class Horizon {
 
   private canvas: HTMLCanvasElement;
   private canvasCtx: CanvasRenderingContext2D;
-  private config: HorizonConfig = horizonConfig;
   private dimensions: Dimensions;
   private gapCoefficient: number;
   private resourceProvider: ImageSpriteProvider&ConfigProvider&
       GameStateProvider;
   private obstacleHistory: Array<keyof SpritePositions> = [];
-  private cloudFrequency: number;
   private spritePos: SpritePositions;
   private nightMode: NightMode;
   private altGameModeActive: boolean = false;
   private obstacleTypes: ObstacleType[] = [];
 
-  // Cloud
+  // Decorative scenery is drawn at fixed coordinates.
   private clouds: Cloud[] = [];
-  private cloudSpeed: number;
 
   // Background elements
   private backgroundEls: BackgroundEl[] = [];
@@ -58,13 +55,15 @@ export class Horizon {
     this.dimensions = dimensions;
     this.gapCoefficient = gapCoefficient;
     this.resourceProvider = resourceProvider;
-    this.cloudFrequency = this.config.CLOUD_FREQUENCY;
     this.spritePos = spritePos;
-    this.cloudSpeed = this.config.BG_CLOUD_SPEED;
 
-    // Initialise the horizon. Just add the line and a cloud. No obstacles.
+    // Keep decorative clouds fixed so the background does not slide or
+    // produce small position jumps while the Dino runs or jumps.
     this.obstacleTypes = spriteDefinitionByType.original.obstacles;
     this.addCloud();
+    this.clouds[0]!.xPos = Math.round(this.dimensions.width * 0.24);
+    this.addCloud();
+    this.clouds[1]!.xPos = Math.round(this.dimensions.width * 0.70);
     const runnerSpriteDefinition = this.resourceProvider.getSpriteDefinition();
     assert(runnerSpriteDefinition);
 
@@ -122,6 +121,24 @@ export class Horizon {
 
     setBackgroundElGlobalConfig(runnerSpriteDefinition.backgroundElConfig);
 
+    // Alternative-mode scenery is also created once and then kept still.
+    if (runnerSpriteDefinition.hasClouds) {
+      this.addCloud();
+      this.clouds[0]!.xPos = Math.round(this.dimensions.width * 0.24);
+      this.addCloud();
+      this.clouds[1]!.xPos = Math.round(this.dimensions.width * 0.70);
+    }
+    if (Object.keys(runnerSpriteDefinition.backgroundEl).length > 0) {
+      this.addBackgroundEl();
+      if (this.backgroundEls[0]) {
+        this.backgroundEls[0].xPos = Math.round(this.dimensions.width * 0.30);
+      }
+      this.addBackgroundEl();
+      if (this.backgroundEls[1]) {
+        this.backgroundEls[1].xPos = Math.round(this.dimensions.width * 0.72);
+      }
+    }
+
     this.horizonLines = [];
     for (let i = 0; i < runnerSpriteDefinition.lines.length; i++) {
       this.horizonLines.push(new HorizonLine(
@@ -142,74 +159,31 @@ export class Horizon {
       showNightMode: boolean) {
     const runnerSpriteDefinition = this.resourceProvider.getSpriteDefinition();
     assert(runnerSpriteDefinition);
+
+    // Redraw background art at the same coordinates on every frame.
+    // The ground line, clouds and decorative elements no longer scroll.
     if (this.altGameModeActive) {
-      this.updateBackgroundEls(deltaTime);
+      for (const element of this.backgroundEls) {
+        element.draw();
+      }
     }
 
     for (const line of this.horizonLines) {
-      line.update(deltaTime, currentSpeed);
+      line.draw();
     }
 
     if (!this.altGameModeActive || runnerSpriteDefinition.hasClouds) {
       this.nightMode.update(showNightMode);
-      this.updateClouds(deltaTime, currentSpeed);
+      for (const cloud of this.clouds) {
+        cloud.draw();
+      }
     }
 
+    // Keep the actual gameplay hazards moving; otherwise the runner could
+    // never reach an obstacle and the original jump/collision loop would break.
     if (updateObstacles) {
       this.updateObstacles(deltaTime, currentSpeed);
     }
-  }
-
-  /**
-   * Update background element positions. Also handles creating new elements.
-   */
-  private updateBackgroundEl(
-      elSpeed: number, bgElArray: Array<Cloud|BackgroundEl>, maxBgEl: number,
-      bgElAddFunction: () => void, frequency: number) {
-    const numElements = bgElArray.length;
-
-    if (!numElements) {
-      bgElAddFunction();
-      return;
-    }
-
-    for (let i = numElements - 1; i >= 0; i--) {
-      bgElArray[i]!.update(elSpeed);
-    }
-
-    const lastEl = bgElArray.at(-1)!;
-
-    // Check for adding a new element.
-    if (numElements < maxBgEl &&
-        (this.dimensions.width - lastEl.xPos) > lastEl.gap &&
-        frequency > Math.random()) {
-      bgElAddFunction();
-    }
-  }
-
-  /**
-   * Update the cloud positions.
-   */
-  private updateClouds(deltaTime: number, speed: number) {
-    const elSpeed = this.cloudSpeed / 1000 * deltaTime * speed;
-    this.updateBackgroundEl(
-        elSpeed, this.clouds, this.config.MAX_CLOUDS, this.addCloud.bind(this),
-        this.cloudFrequency);
-
-    // Remove expired elements.
-    this.clouds = this.clouds.filter(obj => !obj.remove);
-  }
-
-  /**
-   * Update the background element positions.
-   */
-  private updateBackgroundEls(deltaTime: number) {
-    this.updateBackgroundEl(
-        deltaTime, this.backgroundEls, getBackgroundElGlobalConfig().maxBgEls,
-        this.addBackgroundEl.bind(this), this.cloudFrequency);
-
-    // Remove expired elements.
-    this.backgroundEls = this.backgroundEls.filter(obj => !obj.remove);
   }
 
   /**
@@ -360,21 +334,3 @@ export class Horizon {
   }
 }
 
-interface HorizonConfig {
-  BG_CLOUD_SPEED: number;
-  BUMPY_THRESHOLD: number;
-  CLOUD_FREQUENCY: number;
-  HORIZON_HEIGHT: number;
-  MAX_CLOUDS: number;
-}
-
-/**
- * Horizon config.
- */
-const horizonConfig: HorizonConfig = {
-  BG_CLOUD_SPEED: 0.2,
-  BUMPY_THRESHOLD: .3,
-  CLOUD_FREQUENCY: .5,
-  HORIZON_HEIGHT: 16,
-  MAX_CLOUDS: 6,
-};
