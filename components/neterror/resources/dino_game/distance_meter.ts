@@ -51,7 +51,8 @@ export class DistanceMeter {
   private image: CanvasImageSource;
   private spritePos: SpritePosition;
   private x: number = 0;
-  private y: number = 5;
+  // Raise only the score row slightly; keep GAME OVER and restart UI untouched.
+  private y: number = 0;
   private maxScore: number = 0;
   private highScore: string = '0';
   private digits: string[] = [];
