@@ -14,9 +14,6 @@ on:
       - 'components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png'
       - 'components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png'
 
-permissions:
-  contents: write
-
 jobs:
   build:
     # This bundles Chromium's original Dino game; it does not compile the full browser engine.
@@ -192,17 +189,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish this build as an in-app downloadable version
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: dinochromiums-v${{ github.run_number }}
-          name: Dinochromiums v${{ github.run_number }}
-          body: |
-            APK do Dinochromiums para Android.
-            Build: ${{ github.run_number }}
-            Commit: ${{ github.sha }}
-            Assinatura persistente do repositório; V1, V2, V3 e V4 verificadas.
-          files: |
-            Dinochromiums.apk
-            Dinochromiums.apk.idsig
-          fail_on_unmatched_files: true
