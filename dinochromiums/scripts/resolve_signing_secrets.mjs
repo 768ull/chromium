@@ -52,7 +52,8 @@ const keystoreNamePatterns = [
   key => key === "DINOCHROMIUMSKEYSTOREB64",
   key => key === "KEYSTOREBASE64" || key === "KEYSTOREB64",
   key => key.includes("KEYSTORE") && (key.includes("BASE64") || key.includes("B64")),
-  key => key.includes("KEYSTORE") && (key.includes("DINO") || key.includes("ANDROID") || key.includes("RELEASE") || key.includes("SIGNING"))
+  key => key.includes("KEYSTORE") && (key.includes("DINO") || key.includes("ANDROID") || key.includes("RELEASE") || key.includes("SIGNING")),
+  key => key.includes("P12") || key.includes("PKCS12")
 ];
 
 const namedKeystoreCandidates = entries
@@ -95,14 +96,14 @@ function pickSecret(patterns) {
 const storePassword = pickSecret([
   key => key === "DINOCHROMIUMSKEYSTOREPASSWORD",
   key => key === "KEYSTOREPASSWORD" || key === "STOREPASSWORD",
-  key => (key.includes("KEYSTORE") || key.includes("STORE")) && (key.includes("PASSWORD") || key.endsWith("PASS")),
-  key => scoped(key) && (key.includes("PASSWORD") || key.endsWith("PASS")) && !key.includes("KEYPASSWORD") && !key.includes("KEYPASS")
+  key => (key.includes("KEYSTORE") || key.includes("STORE")) && (key.includes("PASSWORD") || key.endsWith("PASS") || key.endsWith("PWD")),
+  key => scoped(key) && (key.includes("PASSWORD") || key.endsWith("PASS") || key.endsWith("PWD")) && !key.includes("KEYPASSWORD") && !key.includes("KEYPASS") && !key.includes("KEYPWD")
 ]);
 
 const keyPassword = pickSecret([
   key => key === "DINOCHROMIUMSKEYPASSWORD",
   key => key === "KEYPASSWORD" || key === "KEYPASS",
-  key => scoped(key) && (key.includes("KEYPASSWORD") || key.endsWith("KEYPASS"))
+  key => scoped(key) && (key.includes("KEYPASSWORD") || key.endsWith("KEYPASS") || key.endsWith("KEYPWD"))
 ]);
 
 const keyAlias = pickSecret([
