@@ -224,7 +224,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float currentSpeed = 6f;
     private float distanceRan;
     private float runningTime;
-    private float lastFrameSeconds;
+    private long lastFrameNanos;
     private float simulationAccumulator;
     private float dinoX = 0f;
     private float dinoInitialX = 0f;
@@ -325,7 +325,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached = true;
-        lastFrameSeconds = 0f;
+        lastFrameNanos = 0L;
         simulationAccumulator = 0f;
         scheduleFrame();    }
 
@@ -343,14 +343,14 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     public void onHostResume() {
-        lastFrameSeconds = 0f;
+        lastFrameNanos = 0L;
         scheduleFrame();
     }
 
     public void onHostPause() {
         choreographer.removeFrameCallback(this);
         frameScheduled = false;
-        lastFrameSeconds = 0f;
+        lastFrameNanos = 0L;
     }
 
     private void scheduleFrame() {
@@ -364,10 +364,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     public void doFrame(long frameTimeNanos) {
         frameScheduled = false;
         if (!attached) return;
-        float now = frameTimeNanos / 1_000_000f;
-        float elapsed = lastFrameSeconds == 0f ? 0f : now - lastFrameSeconds;
-        lastFrameSeconds = now;
-        if (elapsed < 0f) elapsed = 0f;
+        long elapsedNanos = lastFrameNanos == 0L ? 0L : frameTimeNanos - lastFrameNanos;
+        lastFrameNanos = frameTimeNanos;
+        float elapsed = Math.max(0f, elapsedNanos / 1_000_000f);
         elapsed = Math.min(elapsed, MAX_FRAME_DELTA_MS);
         simulationAccumulator = Math.min(
                 simulationAccumulator + elapsed,
@@ -477,7 +476,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             currentSpeed = Math.min(13f, currentSpeed + 0.001f * framesElapsed);
         }
 
-        int actualScore = getActualDistance();
+        int actualScore = getDisplayedScore();
         if (actualScore > highScore) {
             highScore = actualScore;
             preferences.edit().putInt(HIGH_SCORE_KEY, highScore).apply();
@@ -838,7 +837,12 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private int getActualDistance() {
-        // Keep movement unchanged while slowing the score counter to half its previous native rate.
+        // Preserve Chromium's original distance conversion for gameplay, including night-mode timing.
+        return distanceRan > 0f ? Math.round(distanceRan * 0.025f) : 0;
+    }
+
+    private int getDisplayedScore() {
+        // The native build's score display was advancing too quickly; show half the prior rate.
         return distanceRan > 0f ? Math.round(distanceRan * 0.0125f) : 0;
     }
 
@@ -958,7 +962,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private void drawScore(Canvas canvas, float viewWidthDp) {
-        int score = getActualDistance();
+        int score = getDisplayedScore();
         String current = String.format(java.util.Locale.US, "%05d", score);
         String best = String.format(java.util.Locale.US, "%05d", Math.max(0, highScore));
         if (score > 99999) current = Integer.toString(score);
