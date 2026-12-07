@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Surface;
+import android.os.Build;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -41,6 +43,10 @@ public final class MainActivity extends Activity {
                 .build();
 
         gameView = new WebView(this);
+        // Chromium's Dino game simulation is designed around 60 FPS. Ask
+        // Android to present this WebView at 60 Hz as well, avoiding uneven
+        // frame pacing when the phone panel otherwise runs at 90/120 Hz.
+        applyGameFrameRate();
         gameView.setBackgroundColor(Color.rgb(247, 247, 247));
         gameView.setVerticalScrollBarEnabled(false);
         gameView.setHorizontalScrollBarEnabled(false);
@@ -95,6 +101,20 @@ public final class MainActivity extends Activity {
         // The WebView now fills the window directly: no native overlay controls.
         setContentView(gameView);
         gameView.loadUrl(GAME_URL);
+    }
+
+    private void applyGameFrameRate() {
+        // Window-level preference is supported on the app's minSdk (24).
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.preferredRefreshRate = 60f;
+        getWindow().setAttributes(attributes);
+
+        // On Android 11+, also annotate the WebView surface itself.
+        // DEFAULT is the correct compatibility mode for an interactive game
+        // (FIXED_SOURCE is intended for video playback).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && gameView != null) {
+            gameView.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
     }
 
     private void applyImmersiveMode() {
