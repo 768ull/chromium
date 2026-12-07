@@ -97,31 +97,17 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER" || { echo "apksigner not found in Android build-tools 36.0.0" >&2; exit 1; }
 
-          KEY_ALIAS="${DINO_KEY_ALIAS_SECRET:-dinochromiums}"
-          KEYSTORE="$RUNNER_TEMP/dinochromiums-release.p12"
+          : "${DINO_KEYSTORE_B64:?Missing Actions secret DINOCHROMIUMS_KEYSTORE_BASE64}"
+          : "${DINO_KEYSTORE_PASSWORD:?Missing Actions secret DINOCHROMIUMS_KEYSTORE_PASSWORD}"
+          : "${DINO_KEY_ALIAS_SECRET:?Missing Actions secret DINOCHROMIUMS_KEY_ALIAS}"
+          : "${DINO_KEY_PASSWORD_SECRET:?Missing Actions secret DINOCHROMIUMS_KEY_PASSWORD}"
 
-          if [ -n "${DINO_KEYSTORE_B64:-}" ]; then
-            : "${DINO_KEYSTORE_PASSWORD:?DINOCHROMIUMS_KEYSTORE_PASSWORD secret is required}"
-            printf '%s' "$DINO_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
-            STORE_PASSWORD="$DINO_KEYSTORE_PASSWORD"
-            KEY_PASSWORD="${DINO_KEY_PASSWORD_SECRET:-$STORE_PASSWORD}"
-          else
-            # First build remains installable even before the owner adds a
-            # persistent keystore secret. This temporary key cannot sign a
-            # future in-place update; save a permanent keystore in Actions
-            # secrets before publishing subsequent releases.
-            echo "::warning::No persistent keystore secrets configured. This build uses a temporary signing key; future updates require the same keystore."
-            STORE_PASSWORD="$(openssl rand -hex 32)"
-            KEY_PASSWORD="$STORE_PASSWORD"
-            keytool -genkeypair -noprompt -v \
-              -keystore "$KEYSTORE" \
-              -storetype PKCS12 \
-              -storepass "$STORE_PASSWORD" \
-              -keypass "$KEY_PASSWORD" \
-              -alias "$KEY_ALIAS" \
-              -keyalg RSA -keysize 3072 -validity 10000 \
-              -dname "CN=Dinochromiums, O=768ull, C=BR"
-          fi
+          KEY_ALIAS="$DINO_KEY_ALIAS_SECRET"
+          KEYSTORE="$RUNNER_TEMP/dinochromiums-release.p12"
+          printf '%s' "$DINO_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          STORE_PASSWORD="$DINO_KEYSTORE_PASSWORD"
+          KEY_PASSWORD="$DINO_KEY_PASSWORD_SECRET"
+          test -s "$KEYSTORE" || { echo "Decoded release keystore is empty" >&2; exit 1; }
 
           UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$UNSIGNED" || { echo "Unsigned release APK was not produced" >&2; exit 1; }
