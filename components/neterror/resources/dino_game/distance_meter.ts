@@ -210,6 +210,8 @@ export class DistanceMeter {
           this.maxScoreUnits === Config.MAX_DISTANCE_UNITS) {
         this.maxScoreUnits++;
         this.maxScore = parseInt(this.maxScore + '9', 10);
+        // Keep the right edge of the score aligned if a sixth digit appears.
+        this.calcXpos(SCORE_OVERLAY_WIDTH);
       }
 
       if (distance > 0) {
@@ -245,6 +247,14 @@ export class DistanceMeter {
         this.flashTimer = 0;
       }
     }
+
+    // This score is rendered on a separate transparent canvas. The
+    // original Chromium runner clears its full canvas every frame, but this
+    // overlay is not part of that canvas. Clear only the moving-score region
+    // before painting the new digits so previous frames cannot accumulate
+    // into dark blocks. The HI record is left untouched.
+    this.canvasCtx.clearRect(
+        this.x, 0, this.canvasWidth - this.x, SCORE_OVERLAY_HEIGHT);
 
     // Draw the digits if not flashing.
     if (paint) {
