@@ -2,6 +2,11 @@ plugins {
     id("com.android.application")
 }
 
+val ciBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
+    ?.toIntOrNull()
+val generatedVersionCode = ciBuildNumber ?: 1
+val generatedVersionName = ciBuildNumber?.let { "1.$it" } ?: "1.0"
+
 android {
     namespace = "com.dinochromiums.game"
     compileSdk = 36
@@ -10,8 +15,8 @@ android {
         applicationId = "com.dinochromiums.game"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = generatedVersionCode
+        versionName = generatedVersionName
     }
 
     buildTypes {
