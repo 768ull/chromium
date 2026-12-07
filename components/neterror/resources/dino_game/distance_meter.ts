@@ -248,13 +248,13 @@ export class DistanceMeter {
       }
     }
 
-    // This score is rendered on a separate transparent canvas. The
-    // original Chromium runner clears its full canvas every frame, but this
-    // overlay is not part of that canvas. Clear only the moving-score region
-    // before painting the new digits so previous frames cannot accumulate
-    // into dark blocks. The HI record is left untouched.
+    // The original Chromium runner clears its complete game canvas before
+    // each frame. This score overlay is a separate canvas, so it must be
+    // cleared here as well before drawing either the current score or HI.
+    // Clearing the whole overlay prevents stale digits and alpha buildup when
+    // a new high score is registered or the score grows to six digits.
     this.canvasCtx.clearRect(
-        this.x, 0, this.canvasWidth - this.x, SCORE_OVERLAY_HEIGHT);
+        0, 0, SCORE_OVERLAY_WIDTH, SCORE_OVERLAY_HEIGHT);
 
     // Draw the digits if not flashing.
     if (paint) {
@@ -272,6 +272,11 @@ export class DistanceMeter {
    */
   private drawHighScore() {
     if (this.highScore.length > 0) {
+      // The score overlay is not automatically cleared by Runner.clearCanvas.
+      // Clear the complete HI area before every draw (including its separate
+      // flashing animation) so the original 0.8 opacity is stable and never
+      // compounds into a darker, ghosted record.
+      this.canvasCtx.clearRect(0, 0, this.x, SCORE_OVERLAY_HEIGHT);
       this.canvasCtx.save();
       this.canvasCtx.globalAlpha = .8;
       for (let i = this.highScore.length - 1; i >= 0; i--) {
@@ -307,10 +312,23 @@ export class DistanceMeter {
    */
   setHighScore(distance: number) {
     distance = this.getActualDistance(distance);
+
+    // A saved high score may already exceed five digits when the app starts.
+    // Grow the meter before formatting it, just as update() does during play.
+    if (distance > this.maxScore &&
+        this.maxScoreUnits === Config.MAX_DISTANCE_UNITS) {
+      this.maxScoreUnits++;
+      this.maxScore = parseInt(this.maxScore + '9', 10);
+      this.calcXpos(SCORE_OVERLAY_WIDTH);
+    }
+
     const highScoreStr =
         (this.defaultString + distance).substr(-this.maxScoreUnits);
 
     this.highScore = 'HI ' + highScoreStr;
+    // Game Over may stop the normal frame loop immediately after saving.
+    // Draw the updated record now; drawHighScore clears its own region first.
+    this.drawHighScore();
   }
 
 
@@ -392,12 +410,10 @@ export class DistanceMeter {
    */
   private clearHighScoreBounds() {
     assert(this.highScoreBounds);
-    this.canvasCtx.save();
-    this.canvasCtx.fillStyle = '#f7f7f7';
-    this.canvasCtx.fillRect(
+    // Keep the overlay transparent while the original HI flash is hidden.
+    this.canvasCtx.clearRect(
         this.highScoreBounds.x, this.highScoreBounds.y,
         this.highScoreBounds.width, this.highScoreBounds.height);
-    this.canvasCtx.restore();
   }
 
   /**
