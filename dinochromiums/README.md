@@ -53,3 +53,14 @@ The workflow decodes the keystore, detects its format, validates it with
 keytool, aligns the APK, signs it and verifies V1, V2, V3 and the external V4
 signature before publishing. It only prints whether each secret is set, never
 their values.
+
+
+## Version downloads
+
+The game APK contains no in-app "Versões" button, release browser or download
+interface. New builds are published under the repository's GitHub **Releases**
+tab. The Android app remains an offline game-only experience.
+
+The activity follows the device's current orientation instead of forcing
+landscape. This prevents the game canvas and score from appearing rotated when
+the phone is held upright.
