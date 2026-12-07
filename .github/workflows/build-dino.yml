@@ -1,4 +1,4 @@
-name: Build Dinochromiums APK
+name: Dino Build
 
 on:
   workflow_dispatch:
