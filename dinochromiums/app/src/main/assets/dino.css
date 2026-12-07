@@ -87,6 +87,17 @@ body {
     touch-action: none;
 }
 
+.dino-score-overlay {
+    position: fixed;
+    z-index: 20;
+    top: max(8px, env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    display: block;
+    background: transparent;
+    image-rendering: pixelated;
+    pointer-events: none;
+}
+
 .controller {
     position: absolute;
     z-index: 5;
