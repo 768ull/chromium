@@ -1,0 +1,208 @@
+name: Build Dinochromiums APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-dino.yml'
+      - 'dinochromiums/**'
+      - 'dinochromiums-icones-adaptativos.zip'
+      - 'components/neterror/resources/dino_game/**'
+      - 'components/neterror/resources/constants.ts'
+      - 'components/neterror/resources/sounds/**'
+      - 'components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png'
+      - 'components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # This bundles Chromium's original Dino game; it does not compile the full browser engine.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout only the game and app sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /dinochromiums/
+            /dinochromiums-icones-adaptativos.zip
+            /components/neterror/resources/dino_game/
+            /components/neterror/resources/constants.ts
+            /components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png
+            /components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png
+            /components/neterror/resources/sounds/button-press.mp3
+            /components/neterror/resources/sounds/hit.mp3
+            /components/neterror/resources/sounds/score-reached.mp3
+            /LICENSE
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 36 build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+          yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Bundle Chromium's original Dino Runner
+        run: |
+          set -euo pipefail
+          npm --prefix dinochromiums install --no-audit --no-fund
+          npm --prefix dinochromiums run build:game
+
+      - name: Package original sprites, sounds and adaptive icon
+        run: python3 dinochromiums/scripts/prepare_assets.py
+
+      - name: Build unsigned release APK
+        run: gradle --no-daemon --stacktrace -p dinochromiums :app:assembleRelease
+
+      - name: Discover existing repository signing secrets without exposing values
+        shell: bash
+        env:
+          ACTIONS_SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: node dinochromiums/scripts/resolve_signing_secrets.mjs
+
+      - name: Validate permanent keystore, align and sign APK (V1/V2/V3/V4)
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS="$SDK_ROOT/build-tools/36.0.0"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          AAPT="$BUILD_TOOLS/aapt"
+          test -x "$APKSIGNER" || { echo "apksigner is missing" >&2; exit 1; }
+          test -x "$ZIPALIGN" || { echo "zipalign is missing" >&2; exit 1; }
+          test -x "$AAPT" || { echo "aapt is missing" >&2; exit 1; }
+
+          SIGNING_DIR="$RUNNER_TEMP/dinochromiums-signing"
+          test -s "$SIGNING_DIR/keystore-file" || { echo "Signing resolver did not identify a keystore file" >&2; exit 1; }
+          test -s "$SIGNING_DIR/keystore-type" || { echo "Signing resolver did not identify the keystore format" >&2; exit 1; }
+          STORE_PASSWORD_FILE="$SIGNING_DIR/store-password"
+          KEY_PASSWORD_FILE="$SIGNING_DIR/key-password"
+          KEY_ALIAS_FILE="$SIGNING_DIR/key-alias"
+          test -s "$STORE_PASSWORD_FILE" || { echo "Signing resolver did not produce the store password" >&2; exit 1; }
+          test -s "$KEY_PASSWORD_FILE" || { echo "Signing resolver did not produce the key password" >&2; exit 1; }
+
+          KEYSTORE="$SIGNING_DIR/$(cat "$SIGNING_DIR/keystore-file")"
+          KEYSTORE_TYPE="$(cat "$SIGNING_DIR/keystore-type")"
+          case "$KEYSTORE_TYPE" in
+            JKS|PKCS12) ;;
+            *) echo "Unsupported keystore type: $KEYSTORE_TYPE" >&2; exit 1 ;;
+          esac
+          test -s "$KEYSTORE" || { echo "Resolved keystore file is missing or empty" >&2; exit 1; }
+
+          DINO_STORE_PASSWORD="$(cat "$STORE_PASSWORD_FILE")"
+          DINO_KEY_PASSWORD="$(cat "$KEY_PASSWORD_FILE")"
+          export DINO_STORE_PASSWORD DINO_KEY_PASSWORD
+          export LC_ALL=C
+
+          # Validate the password and keystore before touching the APK.
+          keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" \
+            -storepass:env DINO_STORE_PASSWORD >/dev/null
+          if [ -s "$KEY_ALIAS_FILE" ]; then
+            KEY_ALIAS="$(cat "$KEY_ALIAS_FILE")"
+            keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" \
+              -storepass:env DINO_STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          else
+            KEY_ALIAS=""
+          fi
+
+          UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$UNSIGNED" || { echo "Unsigned release APK was not produced" >&2; exit 1; }
+          ALIGNED="$RUNNER_TEMP/Dinochromiums-aligned.apk"
+          OUTPUT="$GITHUB_WORKSPACE/Dinochromiums.apk"
+
+          # zipalign must run before apksigner or the APK signature becomes invalid.
+          "$ZIPALIGN" -f -v 4 "$UNSIGNED" "$ALIGNED"
+          "$ZIPALIGN" -c -v 4 "$ALIGNED"
+
+          SIGN_ARGS=(
+            sign
+            --ks "$KEYSTORE"
+            --ks-type "$KEYSTORE_TYPE"
+            --ks-pass env:DINO_STORE_PASSWORD
+            --key-pass env:DINO_KEY_PASSWORD
+            --v1-signing-enabled true
+            --v2-signing-enabled true
+            --v3-signing-enabled true
+            --v4-signing-enabled true
+          )
+          if [ -n "$KEY_ALIAS" ]; then
+            SIGN_ARGS+=(--ks-key-alias "$KEY_ALIAS")
+          fi
+
+          "$APKSIGNER" "${SIGN_ARGS[@]}" --out "$OUTPUT" "$ALIGNED"
+          test -s "$OUTPUT" || { echo "Signed release APK is missing" >&2; exit 1; }
+          test -s "$OUTPUT.idsig" || { echo "V4 .idsig sidecar is missing" >&2; exit 1; }
+          "$ZIPALIGN" -c -v 4 "$OUTPUT"
+
+          BADGING="$("$AAPT" dump badging "$OUTPUT")"
+          printf '%s\n' "$BADGING" | grep -Fq "package: name='com.dinochromiums.game'" || {
+            echo "APK package name is not com.dinochromiums.game" >&2
+            exit 1
+          }
+
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs \
+            --v4-signature-file "$OUTPUT.idsig" "$OUTPUT" 2>&1)"
+          printf '%s\n' "$VERIFY_OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-signature-check.txt"
+          for SCHEME in v1 v2 v3 v4; do
+            printf '%s\n' "$VERIFY_OUTPUT" | grep -Eiq "^Verified using ${SCHEME} scheme.*: true$" || {
+              echo "APK signature verification failed for ${SCHEME^^}" >&2
+              exit 1
+            }
+          done
+
+          echo "APK package: com.dinochromiums.game"
+          echo "Keystore format: $KEYSTORE_TYPE"
+          echo "All four APK signature schemes verified."
+          rm -rf "$SIGNING_DIR" "$ALIGNED"
+
+      - name: Publish APK and external V4 signature as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dinochromiums-Release
+          path: |
+            Dinochromiums.apk
+            Dinochromiums.apk.idsig
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish this build as an in-app downloadable version
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dinochromiums-v${{ github.run_number }}
+          name: Dinochromiums v${{ github.run_number }}
+          body: |
+            APK do Dinochromiums para Android.
+            Build: ${{ github.run_number }}
+            Commit: ${{ github.sha }}
+            Assinatura persistente do repositório; V1, V2, V3 e V4 verificadas.
+          files: |
+            Dinochromiums.apk
+            Dinochromiums.apk.idsig
+          fail_on_unmatched_files: true
