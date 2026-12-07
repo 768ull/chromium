@@ -84,6 +84,14 @@ jobs:
           DINOCHROMIUMS_KEY_ALIAS: ${{ secrets.DINOCHROMIUMS_KEY_ALIAS }}
           DINOCHROMIUMS_EXPECTED_CERT_SHA256: ${{ secrets.DINOCHROMIUMS_EXPECTED_CERT_SHA256 }}
           DINOCHROMIUMS_KEYSTORE_TYPE: ${{ secrets.DINOCHROMIUMS_KEYSTORE_TYPE }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
+          KEYSTORE_TYPE: ${{ secrets.KEYSTORE_TYPE }}
         run: |
           set -euo pipefail
           node dinochromiums/scripts/resolve_signing_secrets.mjs
