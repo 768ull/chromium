@@ -4,12 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const raw = process.env.DINOCHROMIUMS_SIGNING_BUNDLE || "";
-if (!raw.trim()) {
-  console.error("The repository secret DINOCHROMIUMS_SIGNING_BUNDLE is missing or empty.");
-  console.error("Create that exact Actions secret and paste the completed TXT bundle contents into its value.");
-  process.exit(1);
-}
+const rawBundle = process.env.DINOCHROMIUMS_SIGNING_BUNDLE || "";
 
 function parseBundle(text) {
   const values = new Map();
@@ -59,7 +54,17 @@ function decodeKeystore(value) {
   return classifyKeystore(decoded);
 }
 
-const fields = parseBundle(raw);
+// Accept either one combined bundle or the four individual Secrets documented for this repository.
+const fields = rawBundle.trim()
+  ? parseBundle(rawBundle)
+  : new Map([
+      ["KEYSTORE_BASE64", process.env.DINOCHROMIUMS_KEYSTORE_BASE64 || ""],
+      ["STORE_PASSWORD", process.env.DINOCHROMIUMS_KEYSTORE_PASSWORD || ""],
+      ["KEY_PASSWORD", process.env.DINOCHROMIUMS_KEY_PASSWORD || ""],
+      ["KEY_ALIAS", process.env.DINOCHROMIUMS_KEY_ALIAS || ""],
+      ["EXPECTED_CERT_SHA256", process.env.DINOCHROMIUMS_EXPECTED_CERT_SHA256 || ""],
+      ["KEYSTORE_TYPE", process.env.DINOCHROMIUMS_KEYSTORE_TYPE || "AUTO"]
+    ]);
 const keystore = decodeKeystore(fields.get("KEYSTORE_BASE64"));
 const storePassword = fields.get("STORE_PASSWORD") || "";
 const keyPassword = fields.get("KEY_PASSWORD") || storePassword;
