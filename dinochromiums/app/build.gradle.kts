@@ -2,12 +2,12 @@ plugins {
     id("com.android.application")
 }
 
-val ciBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
-    ?.toIntOrNull()
-// Base 100 keeps versionCode increasing after the workflow file was recreated
-// (run numbers restarted), since earlier releases used versionCodes 1-11.
-val generatedVersionCode = (ciBuildNumber ?: 1) + 100
-val generatedVersionName = ciBuildNumber?.let { "1.$it" } ?: "1.0"
+val nativeBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
+    ?.toIntOrNull() ?: 1
+// Keep the native V1 installable over the previously published WebView APK.
+// The existing releases used versionCode values below 1000.
+val generatedVersionCode = 1000 + nativeBuildNumber
+val generatedVersionName = "2.0-native-" + nativeBuildNumber
 
 android {
     namespace = "com.dinochromiums.game"
@@ -44,6 +44,6 @@ android {
     }
 }
 
+// No WebView, AndroidX WebKit, browser engine or external game engine dependency.
 dependencies {
-    implementation("androidx.webkit:webkit:1.18.0")
 }

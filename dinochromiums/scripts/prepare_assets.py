@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Prepare the exact Chromium Dino sprites, sound effects, licence and launcher icons."""
+"""Package original Chromium Dino sprite sheets, sounds, licence and icons."""
 
 from __future__ import annotations
 
-import base64
 import shutil
 import tempfile
 import zipfile
@@ -11,19 +10,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "dinochromiums" / "app" / "src" / "main"
-ASSETS = APP / "assets"
 RES = APP / "res"
+RAW = RES / "raw"
+ASSETS = APP / "assets"
 
 SPRITES = {
     ROOT / "components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png":
-        ASSETS / "dino/100-offline-sprite.png",
+        RAW / "dino_sprite_1x.png",
     ROOT / "components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png":
-        ASSETS / "dino/200-offline-sprite.png",
+        RAW / "dino_sprite_2x.png",
 }
 SOUNDS = {
-    "__PRESS_AUDIO__": ROOT / "components/neterror/resources/sounds/button-press.mp3",
-    "__HIT_AUDIO__": ROOT / "components/neterror/resources/sounds/hit.mp3",
-    "__SCORE_AUDIO__": ROOT / "components/neterror/resources/sounds/score-reached.mp3",
+    ROOT / "components/neterror/resources/sounds/button-press.mp3": RAW / "dino_press.mp3",
+    ROOT / "components/neterror/resources/sounds/hit.mp3": RAW / "dino_hit.mp3",
+    ROOT / "components/neterror/resources/sounds/score-reached.mp3": RAW / "dino_score.mp3",
 }
 
 
@@ -33,25 +33,12 @@ def require_file(path: Path) -> None:
 
 
 def copy_chromium_resources() -> None:
-    for source, destination in SPRITES.items():
+    RAW.mkdir(parents=True, exist_ok=True)
+    for source, destination in {**SPRITES, **SOUNDS}.items():
         require_file(source)
-        destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
 
-    template_path = ASSETS / "index.template.html"
-    require_file(template_path)
-    html = template_path.read_text(encoding="utf-8")
-
-    for token, source in SOUNDS.items():
-        require_file(source)
-        encoded = base64.b64encode(source.read_bytes()).decode("ascii")
-        html = html.replace(token, encoded)
-
-    if "__PRESS_AUDIO__" in html or "__HIT_AUDIO__" in html or "__SCORE_AUDIO__" in html:
-        raise RuntimeError("A Chromium sound placeholder was not replaced")
-
-    (ASSETS / "index.html").write_text(html, encoding="utf-8")
-
+    ASSETS.mkdir(parents=True, exist_ok=True)
     license_file = ROOT / "LICENSE"
     require_file(license_file)
     shutil.copy2(license_file, ASSETS / "CHROMIUM-LICENSE.txt")
@@ -82,8 +69,6 @@ def install_adaptive_icons() -> None:
         resource_root = candidates[0].parent
         RES.mkdir(parents=True, exist_ok=True)
 
-        # Merge the archive's Android resource folders. Preserve this app's
-        # app_name and theme XML if the icon pack happens to contain those names.
         for source in resource_root.iterdir():
             if not source.is_dir():
                 continue
@@ -107,7 +92,7 @@ def install_adaptive_icons() -> None:
 def main() -> None:
     copy_chromium_resources()
     install_adaptive_icons()
-    print("Prepared Chromium Dino sprites, original sounds, BSD licence and adaptive icons.")
+    print("Packaged original Chromium sprite sheets, MP3 sound effects, BSD licence and adaptive icons.")
 
 
 if __name__ == "__main__":
