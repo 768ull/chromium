@@ -38,29 +38,18 @@ Dinochromiums.apk plus the external Dinochromiums.apk.idsig file.
 
 ## Release signing
 
-The workflow reads the available GitHub Actions secrets context and detects
-Base64/hex-encoded JKS or PKCS#12 keystores. It selects the corresponding
-password and optional key alias by secret name. It prints secret NAMES only;
-secret values are never written to logs.
+The workflow reads the signing material directly from named GitHub Actions
+secrets. Note: the GitHub secrets context must never be exported as a whole
+(for example with toJSON(secrets)); GitHub holds such runs for manual review.
 
-The standard secret names are:
+The required secret names are:
 
-- DINOCHROMIUMS_KEYSTORE_BASE64: Base64-encoded release keystore.
+- DINOCHROMIUMS_KEYSTORE_BASE64: Base64-encoded release keystore (JKS or PKCS#12).
 - DINOCHROMIUMS_KEYSTORE_PASSWORD: keystore password.
-- DINOCHROMIUMS_KEY_ALIAS: alias (optional when the keystore contains one key).
 - DINOCHROMIUMS_KEY_PASSWORD: private-key password (optional; defaults to the keystore password).
+- DINOCHROMIUMS_KEY_ALIAS: alias (optional when the keystore contains one key).
 
-Other existing secret names containing relevant terms such as ANDROID,
-RELEASE, SIGNING, KEYSTORE, PASSWORD or ALIAS are searched automatically.
-A build stops with a safe list of detected secret NAMES if the signing
-material cannot be identified. It never creates a random temporary key.
-
-The workflow aligns the APK before signing, checks its package ID, validates
-the keystore and verifies V1, V2, V3 and the external V4 signature before
-publishing.
-
-Important for updates: every release must use the exact same persistent
-keystore. Earlier test APKs produced with a temporary key have different
-certificates and cannot be updated in place with the new permanent key.
-Android requires uninstalling such a test build before installing the first
-APK signed with the permanent key; this also removes that app's local data.
+The workflow decodes the keystore, detects its format, validates it with
+keytool, aligns the APK, signs it and verifies V1, V2, V3 and the external V4
+signature before publishing. It only prints whether each secret is set, never
+their values.
