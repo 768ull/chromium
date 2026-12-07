@@ -224,6 +224,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float currentSpeed = 6f;
     private float distanceRan;
     private float runningTime;
+    // Chromium HorizonLine is made of two connected 600px source segments.
+    private final float[] horizonX = {0f, 600f};
+    private final int[] horizonSourceX = {SPRITE_HORIZON_X, SPRITE_HORIZON_X + 600};
     private long lastFrameNanos;
     private float simulationAccumulator;
     private float dinoX = 0f;
