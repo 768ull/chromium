@@ -35,7 +35,6 @@ export class Horizon {
   private nightMode: NightMode;
   private altGameModeActive: boolean = false;
   private obstacleTypes: ObstacleType[] = [];
-  private staticObstacleLayoutInitialized: boolean = false;
 
   // Cloud
   private clouds: Cloud[] = [];
@@ -217,33 +216,31 @@ export class Horizon {
    * Update the obstacle positions.
    */
   private updateObstacles(deltaTime: number, currentSpeed: number) {
-    // Create the fixed obstacle display once. The ground, clouds and sky
-    // continue their normal movement; only the cactus/flyer sprites stay put.
-    if (!this.staticObstacleLayoutInitialized) {
-      this.staticObstacleLayoutInitialized = true;
-      const fixedLayout: Array<{type: keyof SpritePositions, x: number}> = [
-        {type: 'cactusSmall', x: Math.round(this.dimensions.width * 0.38)},
-        {type: 'cactusLarge', x: Math.round(this.dimensions.width * 0.62)},
-        {type: 'pterodactyl', x: Math.round(this.dimensions.width * 0.82)},
-      ];
+    const updatedObstacles = this.obstacles.slice(0);
 
-      for (const item of fixedLayout) {
-        const obstacleType =
-            this.obstacleTypes.find(candidate => candidate.type === item.type);
-        if (!obstacleType) {
-          continue;
-        }
-
-        this.obstacles.push(new Obstacle(
-            this.canvasCtx, obstacleType, this.spritePos[obstacleType.type],
-            this.dimensions, this.gapCoefficient, currentSpeed, item.x,
-            this.resourceProvider, this.altGameModeActive));
-      }
-    }
-
-    // Fixed position updates: animated obstacles still update their frames.
     for (const obstacle of this.obstacles) {
       obstacle.update(deltaTime, currentSpeed);
+
+      // Clean up existing obstacles.
+      if (obstacle.remove) {
+        updatedObstacles.shift();
+      }
+    }
+    this.obstacles = updatedObstacles;
+
+    if (this.obstacles.length > 0) {
+      const lastObstacle = this.obstacles.at(-1);
+
+      if (lastObstacle && !lastObstacle.followingObstacleCreated &&
+          lastObstacle.isVisible() &&
+          (lastObstacle.xPos + lastObstacle.width + lastObstacle.gap) <
+              this.dimensions.width) {
+        this.addNewObstacle(currentSpeed);
+        lastObstacle.followingObstacleCreated = true;
+      }
+    } else {
+      // Create new obstacles.
+      this.addNewObstacle(currentSpeed);
     }
   }
 
@@ -313,7 +310,6 @@ export class Horizon {
    */
   reset() {
     this.obstacles = [];
-    this.staticObstacleLayoutInitialized = false;
     for (let l = 0; l < this.horizonLines.length; l++) {
       this.horizonLines[l]!.reset();
     }
