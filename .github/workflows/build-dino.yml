@@ -224,7 +224,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish this build as an in-app downloadable version
+      - name: Publish APK in GitHub Releases (outside the game app)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dinochromiums-v${{ github.run_id }}
