@@ -404,9 +404,17 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             while (simulationAccumulatorNanos >= SIMULATION_STEP_NANOS
                     && steps < MAX_CATCH_UP_STEPS) {
                 synchronizePreviousRenderState();
+                boolean wasCrashed = crashed;
                 updateGame(MS_PER_FRAME);
                 simulationAccumulatorNanos -= SIMULATION_STEP_NANOS;
                 steps++;
+                if (!wasCrashed && crashed) {
+                    // Do not carry the running-game time remainder into game-over.
+                    simulationAccumulatorNanos = 0L;
+                    renderAlpha = 0f;
+                    synchronizePreviousRenderState();
+                    break;
+                }
             }
 
             // Drop only whole overdue simulation steps under sustained overload.
@@ -839,69 +847,74 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         }
     }
 
-    private void startGame() {
+    /**
+     * Reset every run-specific game and render state. The initial run and every
+     * post-game-over restart must begin with the same clean simulation clock.
+     */
+    private void resetRunState(boolean showIntro) {
         crashed = false;
         playing = true;
-        introActive = true;
+        introActive = showIntro;
         introTime = 0f;
         runningTime = 0f;
         distanceRan = 0f;
         currentSpeed = scaledInitialSpeed();
-        dinoX = 0f;
-        dinoInitialX = 0f;
+
+        dinoX = showIntro ? 0f : TREX_START_X;
+        dinoInitialX = dinoX;
         dinoY = GROUND_Y;
+        previousDinoX = dinoX;
+        previousDinoY = dinoY;
         dinoState = 1;
         dinoFrame = 0;
         dinoAnimTimer = 0f;
+        dinoBlinkTimer = 0f;
+        jumpVelocity = 0f;
         jumping = false;
         ducking = false;
         speedDrop = false;
         reachedMinHeight = false;
+
         obstacles.clear();
         obstacleHistory.clear();
         resetClouds();
+
         horizonX[0] = 0f;
         horizonX[1] = 600f;
+        previousHorizonX[0] = 0f;
+        previousHorizonX[1] = 600f;
         horizonSourceX[0] = SPRITE_HORIZON_X;
         horizonSourceX[1] = SPRITE_HORIZON_X + 600;
+
         scoreFlashing = false;
+        scoreFlashTimer = 0f;
+        scoreFlashCount = 0;
+        restartAnimTimer = 0f;
+        restartFrame = 0;
+        crashTime = 0f;
+        lastCrashTime = 0L;
+
         nightMode = false;
+        nightTimer = 0f;
         nightOpacity = 0f;
         nightTransitionTriggered = false;
+        placeStars();
+
+        // Discard fractional ticks and timestamps from the previous run/game-over.
+        lastFrameNanos = 0L;
+        simulationAccumulatorNanos = 0L;
+        renderAlpha = 0f;
+        synchronizePreviousRenderState();
+    }
+
+    private void startGame() {
+        resetRunState(true);
         startJump();
         synchronizePreviousRenderState();
     }
 
     private void restartGame() {
-        crashed = false;
-        playing = true;
-        introActive = false;
-        runningTime = 0f;
-        distanceRan = 0f;
-        currentSpeed = scaledInitialSpeed();
-        dinoX = dinoInitialX;
-        dinoY = GROUND_Y;
-        dinoState = 1;
-        dinoFrame = 0;
-        dinoAnimTimer = 0f;
-        jumping = false;
-        ducking = false;
-        speedDrop = false;
-        reachedMinHeight = false;
-        obstacles.clear();
-        obstacleHistory.clear();
-        resetClouds();
-        horizonX[0] = 0f;
-        horizonX[1] = 600f;
-        horizonSourceX[0] = SPRITE_HORIZON_X;
-        horizonSourceX[1] = SPRITE_HORIZON_X + 600;
-        scoreFlashing = false;
-        restartAnimTimer = 0f;
-        restartFrame = 0;
-        nightMode = false;
-        nightOpacity = 0f;
-        nightTransitionTriggered = false;
-        synchronizePreviousRenderState();
+        resetRunState(false);
         playSound(pressSound);
     }
 
