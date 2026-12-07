@@ -230,7 +230,7 @@ export class Horizon {
       for (const item of fixedLayout) {
         const obstacleType =
             this.obstacleTypes.find(candidate => candidate.type === item.type);
-        if (!obstacleType || currentSpeed < obstacleType.minSpeed) {
+        if (!obstacleType) {
           continue;
         }
 
