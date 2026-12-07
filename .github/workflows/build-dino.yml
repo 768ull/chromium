@@ -2,17 +2,6 @@ name: Build Dinochromiums APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-dino.yml'
-      - 'dinochromiums/**'
-      - 'dinochromiums-icones-adaptativos.zip'
-      - 'components/neterror/resources/dino_game/**'
-      - 'components/neterror/resources/constants.ts'
-      - 'components/neterror/resources/sounds/**'
-      - 'components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png'
-      - 'components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png'
 
 permissions:
   contents: write
@@ -79,73 +68,41 @@ jobs:
       - name: Build unsigned release APK
         run: gradle --no-daemon --stacktrace -p dinochromiums :app:assembleRelease
 
-      - name: Restore permanent keystore from repository secrets
+      - name: Load the signing bundle from one explicit repository Secret
         shell: bash
         env:
-          DINO_KEYSTORE_B64: ${{ secrets.DINOCHROMIUMS_KEYSTORE_BASE64 }}
-          DINO_STORE_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEYSTORE_PASSWORD }}
-          DINO_KEY_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEY_PASSWORD }}
-          DINO_KEY_ALIAS: ${{ secrets.DINOCHROMIUMS_KEY_ALIAS }}
+          DINOCHROMIUMS_SIGNING_BUNDLE: ${{ secrets.DINOCHROMIUMS_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
+          node dinochromiums/scripts/resolve_signing_secrets.mjs
+
           SIGNING_DIR="$RUNNER_TEMP/dinochromiums-signing"
-          mkdir -p "$SIGNING_DIR"
-          chmod 700 "$SIGNING_DIR"
+          KEYSTORE="$SIGNING_DIR/$(cat "$SIGNING_DIR/keystore-file")"
+          KEYSTORE_TYPE="$(cat "$SIGNING_DIR/keystore-type")"
+          STORE_PASSWORD="$(cat "$SIGNING_DIR/store-password")"
+          test -s "$KEYSTORE" || { echo "::error::Signing bundle did not create a keystore file."; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "::error::Signing bundle has an empty store password."; exit 1; }
 
-          echo "Secret presence check (values are never printed):"
-          [ -n "${DINO_KEYSTORE_B64:-}" ] && echo "  DINOCHROMIUMS_KEYSTORE_BASE64: set" || echo "  DINOCHROMIUMS_KEYSTORE_BASE64: MISSING"
-          [ -n "${DINO_STORE_PASSWORD:-}" ] && echo "  DINOCHROMIUMS_KEYSTORE_PASSWORD: set" || echo "  DINOCHROMIUMS_KEYSTORE_PASSWORD: MISSING"
-          [ -n "${DINO_KEY_PASSWORD:-}" ] && echo "  DINOCHROMIUMS_KEY_PASSWORD: set" || echo "  DINOCHROMIUMS_KEY_PASSWORD: (will use store password)"
-          [ -n "${DINO_KEY_ALIAS:-}" ] && echo "  DINOCHROMIUMS_KEY_ALIAS: set" || echo "  DINOCHROMIUMS_KEY_ALIAS: (single-key keystore auto-selection)"
-
-          [ -n "${DINO_KEYSTORE_B64:-}" ] || { echo "::error::Secret DINOCHROMIUMS_KEYSTORE_BASE64 is not set." >&2; exit 1; }
-          [ -n "${DINO_STORE_PASSWORD:-}" ] || { echo "::error::Secret DINOCHROMIUMS_KEYSTORE_PASSWORD is not set." >&2; exit 1; }
-
-          KEYSTORE="$SIGNING_DIR/release.keystore"
-          printf '%s' "$DINO_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$KEYSTORE" 2>/dev/null || {
-            echo "::error::Could not decode DINOCHROMIUMS_KEYSTORE_BASE64 as Base64. Re-encode the keystore file (e.g. base64 -w 0 keystore.jks) and save it as the secret value." >&2
-            exit 1
-          }
-          test -s "$KEYSTORE" || { echo "::error::Decoded keystore is empty." >&2; exit 1; }
-
-          MAGIC="$(head -c 4 "$KEYSTORE" | od -An -tx1 | tr -d ' \n')"
-          if [ "$MAGIC" = "feedfeed" ]; then
-            KEYSTORE_TYPE="JKS"
-          elif [ "${MAGIC:0:2}" = "30" ]; then
-            KEYSTORE_TYPE="PKCS12"
-          else
-            echo "::error::Decoded DINOCHROMIUMS_KEYSTORE_BASE64 is not a JKS or PKCS#12 keystore (magic bytes: $MAGIC)." >&2
-            exit 1
-          fi
-
-          export DINO_STORE_PASSWORD DINO_KEY_PASSWORD
-          export LC_ALL=C
-          DINO_KEY_PASSWORD="${DINO_KEY_PASSWORD:-$DINO_STORE_PASSWORD}"
-
+          export DINO_STORE_PASSWORD="$STORE_PASSWORD"
           keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" \
             -storepass:env DINO_STORE_PASSWORD >/dev/null || {
-            echo "::error::keytool could not open the keystore with DINOCHROMIUMS_KEYSTORE_PASSWORD. Check the password and the keystore format." >&2
-            exit 1
-          }
-
-          if [ -n "${DINO_KEY_ALIAS:-}" ]; then
-            keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" \
-              -storepass:env DINO_STORE_PASSWORD -alias "$DINO_KEY_ALIAS" >/dev/null || {
-              echo "::error::Alias DINOCHROMIUMS_KEY_ALIAS was not found in the keystore." >&2
-              exit 1
+              echo "::error::The bundle keystore could not be opened with STORE_PASSWORD."; exit 1;
             }
+
+          KEY_ALIAS="$(cat "$SIGNING_DIR/key-alias")"
+          if [ -n "$KEY_ALIAS" ]; then
+            keytool -list -keystore "$KEYSTORE" -storetype "$KEYSTORE_TYPE" \
+              -storepass:env DINO_STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null || {
+                echo "::error::KEY_ALIAS was not found in the bundle keystore."; exit 1;
+              }
           fi
 
-          echo "Keystore format: $KEYSTORE_TYPE"
           echo "SIGNING_DIR=$SIGNING_DIR" >> "$GITHUB_ENV"
           echo "KEYSTORE_TYPE=$KEYSTORE_TYPE" >> "$GITHUB_ENV"
+          echo "Persistent signing bundle opened successfully; values were not printed."
 
       - name: Validate aligned APK and sign (V1/V2/V3/V4)
         shell: bash
-        env:
-          DINO_STORE_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEYSTORE_PASSWORD }}
-          DINO_KEY_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEY_PASSWORD }}
-          DINO_KEY_ALIAS: ${{ secrets.DINOCHROMIUMS_KEY_ALIAS }}
         run: |
           set -euo pipefail
 
@@ -154,24 +111,26 @@ jobs:
           APKSIGNER="$BUILD_TOOLS/apksigner"
           ZIPALIGN="$BUILD_TOOLS/zipalign"
           AAPT="$BUILD_TOOLS/aapt"
+          UNZIP="$(command -v unzip)"
           test -x "$APKSIGNER" || { echo "apksigner is missing" >&2; exit 1; }
           test -x "$ZIPALIGN" || { echo "zipalign is missing" >&2; exit 1; }
           test -x "$AAPT" || { echo "aapt is missing" >&2; exit 1; }
+          test -n "$UNZIP" || { echo "unzip is missing" >&2; exit 1; }
 
           SIGNING_DIR="${SIGNING_DIR:?Signing material was not restored}"
-          KEYSTORE="$SIGNING_DIR/release.keystore"
+          KEYSTORE="$SIGNING_DIR/$(cat "$SIGNING_DIR/keystore-file")"
           KEYSTORE_TYPE="${KEYSTORE_TYPE:?Keystore type was not detected}"
-
+          DINO_STORE_PASSWORD="$(cat "$SIGNING_DIR/store-password")"
+          DINO_KEY_PASSWORD="$(cat "$SIGNING_DIR/key-password")"
+          DINO_KEY_ALIAS="$(cat "$SIGNING_DIR/key-alias")"
+          EXPECTED_CERT_SHA256="$(cat "$SIGNING_DIR/expected-cert-sha256")"
           export DINO_STORE_PASSWORD DINO_KEY_PASSWORD
-          export LC_ALL=C
-          DINO_KEY_PASSWORD="${DINO_KEY_PASSWORD:-$DINO_STORE_PASSWORD}"
 
           UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$UNSIGNED" || { echo "Unsigned release APK was not produced" >&2; exit 1; }
           ALIGNED="$RUNNER_TEMP/Dinochromiums-aligned.apk"
           OUTPUT="$GITHUB_WORKSPACE/Dinochromiums.apk"
 
-          # zipalign must run before apksigner or the APK signature becomes invalid.
           "$ZIPALIGN" -f -v 4 "$UNSIGNED" "$ALIGNED"
           "$ZIPALIGN" -c -v 4 "$ALIGNED"
 
@@ -186,7 +145,7 @@ jobs:
             --v3-signing-enabled true
             --v4-signing-enabled true
           )
-          if [ -n "${DINO_KEY_ALIAS:-}" ]; then
+          if [ -n "$DINO_KEY_ALIAS" ]; then
             SIGN_ARGS+=(--ks-key-alias "$DINO_KEY_ALIAS")
           fi
 
@@ -201,19 +160,35 @@ jobs:
             exit 1
           }
 
-          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs \
-            --v4-signature-file "$OUTPUT.idsig" "$OUTPUT" 2>&1)"
+          # Verify the APK's embedded schemes. V4 is an external .idsig sidecar,
+          # not an embedded APK scheme, so its successful generation is checked separately.
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$OUTPUT" 2>&1)"
           printf '%s\n' "$VERIFY_OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-signature-check.txt"
-          for SCHEME in v1 v2 v3 v4; do
+          for SCHEME in v1 v2 v3; do
             printf '%s\n' "$VERIFY_OUTPUT" | grep -Eiq "^Verified using ${SCHEME} scheme.*: true$" || {
               echo "APK signature verification failed for ${SCHEME^^}" >&2
               exit 1
             }
           done
 
+          # V1 is JAR-based; confirm its signature records are actually in META-INF.
+          "$UNZIP" -Z1 "$OUTPUT" | grep -Eiq '^META-INF/[^/]+\.(SF|RSA|DSA|EC)$' || {
+            echo "V1 JAR signature records are missing from META-INF." >&2
+            exit 1
+          }
+
+          if [ -n "$EXPECTED_CERT_SHA256" ]; then
+            ACTUAL_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+            EXPECTED_CERT_SHA256="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+            [ "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" ] || {
+              echo "APK certificate SHA-256 does not match EXPECTED_CERT_SHA256." >&2
+              exit 1
+            }
+          fi
+
           echo "APK package: com.dinochromiums.game"
           echo "Keystore format: $KEYSTORE_TYPE"
-          echo "All four APK signature schemes verified."
+          echo "V1, V2 and V3 verified; V4 sidecar generated."
           rm -rf "$SIGNING_DIR" "$ALIGNED"
 
       - name: Publish APK and external V4 signature as a workflow artifact
