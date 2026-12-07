@@ -43,6 +43,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private static final float GAME_HEIGHT = 150f;
     private static final float FPS = 60f;
     private static final float MS_PER_FRAME = 1000f / FPS;
+    private static final float MAX_FRAME_DELTA_MS = 50f;
+    private static final int MAX_CATCH_UP_STEPS = 2;
     private static final int BACKGROUND = Color.rgb(247, 247, 247);
     private static final String PREFS = "dinochromiums.native";
     private static final String HIGH_SCORE_KEY = "highScore";
@@ -223,6 +225,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float distanceRan;
     private float runningTime;
     private float lastFrameSeconds;
+    private float simulationAccumulator;
     private float dinoX = 0f;
     private float dinoInitialX = 0f;
     private float dinoY = GROUND_Y;
@@ -323,8 +326,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         super.onAttachedToWindow();
         attached = true;
         lastFrameSeconds = 0f;
-        scheduleFrame();
-    }
+        simulationAccumulator = 0f;
+        scheduleFrame();    }
 
     @Override
     protected void onDetachedFromWindow() {
@@ -362,11 +365,19 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         frameScheduled = false;
         if (!attached) return;
         float now = frameTimeNanos / 1_000_000f;
-        float delta = lastFrameSeconds == 0f ? 0f : now - lastFrameSeconds;
+        float elapsed = lastFrameSeconds == 0f ? 0f : now - lastFrameSeconds;
         lastFrameSeconds = now;
-        if (delta > 100f) delta = 100f;
-        if (delta < 0f) delta = 0f;
-        updateGame(delta);
+        if (elapsed < 0f) elapsed = 0f;
+        elapsed = Math.min(elapsed, MAX_FRAME_DELTA_MS);
+        simulationAccumulator = Math.min(
+                simulationAccumulator + elapsed,
+                MS_PER_FRAME * MAX_CATCH_UP_STEPS);
+        int steps = 0;
+        while (simulationAccumulator >= MS_PER_FRAME && steps < MAX_CATCH_UP_STEPS) {
+            updateGame(MS_PER_FRAME);
+            simulationAccumulator -= MS_PER_FRAME;
+            steps++;
+        }
         postInvalidateOnAnimation();
         scheduleFrame();
     }
@@ -584,7 +595,16 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
     private void updateGround(float delta) {
         int increment = (int) Math.floor(currentSpeed * (FPS / 1000f) * delta);
-        groundOffset = (groundOffset + increment) % 600f;
+        int moving = horizonX[0] <= 0f ? 0 : 1;
+        int following = moving == 0 ? 1 : 0;
+        horizonX[moving] -= increment;
+        horizonX[following] = horizonX[moving] + 600f;
+        if (horizonX[moving] <= -600f) {
+            horizonX[moving] += 1200f;
+            horizonX[following] = horizonX[moving] - 600f;
+            horizonSourceX[moving] = SPRITE_HORIZON_X
+                    + (random.nextFloat() > 0.5f ? 600 : 0);
+        }
     }
 
     private void updateClouds(float delta) {
@@ -774,7 +794,10 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         obstacles.clear();
         obstacleHistory.clear();
         resetClouds();
-        groundOffset = 0f;
+        horizonX[0] = 0f;
+        horizonX[1] = 600f;
+        horizonSourceX[0] = SPRITE_HORIZON_X;
+        horizonSourceX[1] = SPRITE_HORIZON_X + 600;
         scoreFlashing = false;
         nightMode = false;
         nightOpacity = 0f;
@@ -801,7 +824,10 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         obstacles.clear();
         obstacleHistory.clear();
         resetClouds();
-        groundOffset = 0f;
+        horizonX[0] = 0f;
+        horizonX[1] = 600f;
+        horizonSourceX[0] = SPRITE_HORIZON_X;
+        horizonSourceX[1] = SPRITE_HORIZON_X + 600;
         scoreFlashing = false;
         restartAnimTimer = 0f;
         restartFrame = 0;
@@ -812,7 +838,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private int getActualDistance() {
-        return distanceRan > 0f ? Math.round(distanceRan * 0.025f) : 0;
+        // Keep movement unchanged while slowing the score counter to half its previous native rate.
+        return distanceRan > 0f ? Math.round(distanceRan * 0.0125f) : 0;
     }
 
     private void playSound(int soundId) {
@@ -870,16 +897,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private void drawGround(Canvas canvas) {
-        float firstX = -groundOffset;
-        float secondX = firstX + 600f;
-        drawSprite(canvas, SPRITE_HORIZON_X, SPRITE_HORIZON_Y,
-                1200, 24, firstX, 127f, 600f, 12f);
-        drawSprite(canvas, SPRITE_HORIZON_X + 1200, SPRITE_HORIZON_Y,
-                1200, 24, secondX, 127f, 600f, 12f);
-        if (worldWidth > 600f) {
-            float thirdX = secondX + 600f;
-            drawSprite(canvas, SPRITE_HORIZON_X, SPRITE_HORIZON_Y,
-                    1200, 24, thirdX, 127f, 600f, 12f);
+        for (int i = 0; i < 2; i++) {
+            drawSprite(canvas, horizonSourceX[i], SPRITE_HORIZON_Y,
+                    1200, 24, horizonX[i], 127f, 600f, 12f);
         }
     }
 
