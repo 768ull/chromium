@@ -83,13 +83,14 @@ jobs:
       - name: Build unsigned release APK
         run: gradle --no-daemon --stacktrace -p dinochromiums :app:assembleRelease
 
-      - name: Sign APK with V1, V2, V3 and external V4 signature
+      - name: Discover existing signing secrets by name without exposing values
         shell: bash
         env:
-          DINO_KEYSTORE_B64: ${{ secrets.DINOCHROMIUMS_KEYSTORE_BASE64 }}
-          DINO_KEYSTORE_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEYSTORE_PASSWORD }}
-          DINO_KEY_ALIAS_SECRET: ${{ secrets.DINOCHROMIUMS_KEY_ALIAS }}
-          DINO_KEY_PASSWORD_SECRET: ${{ secrets.DINOCHROMIUMS_KEY_PASSWORD }}
+          ACTIONS_SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: node dinochromiums/scripts/resolve_signing_secrets.mjs
+
+      - name: Sign APK with V1, V2, V3 and external V4 signature
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -97,37 +98,45 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER" || { echo "apksigner not found in Android build-tools 36.0.0" >&2; exit 1; }
 
-          : "${DINO_KEYSTORE_B64:?Missing Actions secret DINOCHROMIUMS_KEYSTORE_BASE64}"
-          : "${DINO_KEYSTORE_PASSWORD:?Missing Actions secret DINOCHROMIUMS_KEYSTORE_PASSWORD}"
-          : "${DINO_KEY_ALIAS_SECRET:?Missing Actions secret DINOCHROMIUMS_KEY_ALIAS}"
-          : "${DINO_KEY_PASSWORD_SECRET:?Missing Actions secret DINOCHROMIUMS_KEY_PASSWORD}"
+          SIGNING_DIR="$RUNNER_TEMP/dinochromiums-signing"
+          KEYSTORE="$SIGNING_DIR/release.p12"
+          STORE_PASSWORD_FILE="$SIGNING_DIR/store-password"
+          KEY_PASSWORD_FILE="$SIGNING_DIR/key-password"
+          KEY_ALIAS_FILE="$SIGNING_DIR/key-alias"
+          test -s "$KEYSTORE" || { echo "Signing resolver did not produce a keystore" >&2; exit 1; }
+          test -s "$STORE_PASSWORD_FILE" || { echo "Signing resolver did not produce the store password" >&2; exit 1; }
+          test -s "$KEY_PASSWORD_FILE" || { echo "Signing resolver did not produce the key password" >&2; exit 1; }
 
-          KEY_ALIAS="$DINO_KEY_ALIAS_SECRET"
-          KEYSTORE="$RUNNER_TEMP/dinochromiums-release.p12"
-          printf '%s' "$DINO_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
-          STORE_PASSWORD="$DINO_KEYSTORE_PASSWORD"
-          KEY_PASSWORD="$DINO_KEY_PASSWORD_SECRET"
-          test -s "$KEYSTORE" || { echo "Decoded release keystore is empty" >&2; exit 1; }
+          DINO_STORE_PASSWORD="$(cat "$STORE_PASSWORD_FILE")"
+          DINO_KEY_PASSWORD="$(cat "$KEY_PASSWORD_FILE")"
+          export DINO_STORE_PASSWORD DINO_KEY_PASSWORD
 
           UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$UNSIGNED" || { echo "Unsigned release APK was not produced" >&2; exit 1; }
 
           OUTPUT="$GITHUB_WORKSPACE/Dinochromiums.apk"
-          "$APKSIGNER" sign \
-            --ks "$KEYSTORE" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "pass:$STORE_PASSWORD" \
-            --key-pass "pass:$KEY_PASSWORD" \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --v4-signing-enabled true \
-            --out "$OUTPUT" "$UNSIGNED"
+          SIGN_ARGS=(
+            sign
+            --ks "$KEYSTORE"
+            --ks-pass env:DINO_STORE_PASSWORD
+            --key-pass env:DINO_KEY_PASSWORD
+            --v1-signing-enabled true
+            --v2-signing-enabled true
+            --v3-signing-enabled true
+            --v4-signing-enabled true
+          )
+          if [ -s "$KEY_ALIAS_FILE" ]; then
+            KEY_ALIAS="$(cat "$KEY_ALIAS_FILE")"
+            SIGN_ARGS+=(--ks-key-alias "$KEY_ALIAS")
+          fi
+
+          "$APKSIGNER" "${SIGN_ARGS[@]}" --out "$OUTPUT" "$UNSIGNED"
 
           test -s "$OUTPUT" || { echo "Signed release APK is missing" >&2; exit 1; }
           test -s "$OUTPUT.idsig" || { echo "V4 .idsig sidecar is missing" >&2; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs "$OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-signature-check.txt"
           echo "V4 sidecar: $OUTPUT.idsig"
+          rm -rf "$SIGNING_DIR"
 
       - name: Publish APK and external V4 signature as a workflow artifact
         uses: actions/upload-artifact@v4
