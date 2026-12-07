@@ -20,21 +20,12 @@ public final class MainActivity extends Activity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         applyImmersiveMode();
-        applyGameFrameRate();
 
         gameView = new NativeDinoGameView(this);
         gameView.setFocusable(true);
         gameView.setFocusableInTouchMode(true);
         setContentView(gameView);
         gameView.requestFocus();
-    }
-
-    private void applyGameFrameRate() {
-        // The Dino simulation uses a fixed 60 FPS step. Request a matching
-        // display mode from Android where the device supports it.
-        WindowManager.LayoutParams attributes = getWindow().getAttributes();
-        attributes.preferredRefreshRate = 60f;
-        getWindow().setAttributes(attributes);
     }
 
     private void applyImmersiveMode() {
