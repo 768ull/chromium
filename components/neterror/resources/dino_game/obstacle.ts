@@ -175,18 +175,21 @@ export class Obstacle {
       if (this.typeConfig.speedOffset) {
         speed += this.speedOffset;
       }
-      this.xPos -= Math.floor((speed * FPS / 1000) * deltaTime);
+      // Preserve sub-pixel motion. Flooring every frame makes the obstacle
+      // alternate between shorter and longer steps when Android's frame
+      // intervals vary, which is perceived as horizontal jitter.
+      this.xPos -= (speed * FPS / 1000) * deltaTime;
 
       // Update frame
       if (this.typeConfig.numFrames) {
         assert(this.typeConfig.frameRate);
         this.timer += deltaTime;
-        if (this.timer >= this.typeConfig.frameRate) {
+        // Retain leftover time so dropped/late Android frames do not shift the
+        // wing-flap cadence. The loop also catches up after a delayed frame.
+        while (this.timer >= this.typeConfig.frameRate) {
           this.currentFrame =
-              this.currentFrame === this.typeConfig.numFrames - 1 ?
-              0 :
-              this.currentFrame + 1;
-          this.timer = 0;
+              (this.currentFrame + 1) % this.typeConfig.numFrames;
+          this.timer -= this.typeConfig.frameRate;
         }
       }
       this.draw();
