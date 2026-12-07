@@ -2,6 +2,17 @@ name: Build Dinochromiums APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-dinochromiums.yml'
+      - 'dinochromiums/**'
+      - 'dinochromiums-icones-adaptativos.zip'
+      - 'components/neterror/resources/dino_game/**'
+      - 'components/neterror/resources/constants.ts'
+      - 'components/neterror/resources/sounds/**'
+      - 'components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png'
+      - 'components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png'
 
 permissions:
   contents: write
