@@ -231,7 +231,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float dinoBlinkTimer;
     private float introTime;
     private float crashTime;
-    private float groundOffset;
     private float cloudElapsed;
     private float nightOpacity;
     private float nightX;
