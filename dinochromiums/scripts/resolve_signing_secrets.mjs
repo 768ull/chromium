@@ -58,12 +58,12 @@ function decodeKeystore(value) {
 const fields = rawBundle.trim()
   ? parseBundle(rawBundle)
   : new Map([
-      ["KEYSTORE_BASE64", process.env.DINOCHROMIUMS_KEYSTORE_BASE64 || ""],
-      ["STORE_PASSWORD", process.env.DINOCHROMIUMS_KEYSTORE_PASSWORD || ""],
-      ["KEY_PASSWORD", process.env.DINOCHROMIUMS_KEY_PASSWORD || ""],
-      ["KEY_ALIAS", process.env.DINOCHROMIUMS_KEY_ALIAS || ""],
-      ["EXPECTED_CERT_SHA256", process.env.DINOCHROMIUMS_EXPECTED_CERT_SHA256 || ""],
-      ["KEYSTORE_TYPE", process.env.DINOCHROMIUMS_KEYSTORE_TYPE || "AUTO"]
+      ["KEYSTORE_BASE64", process.env.DINOCHROMIUMS_KEYSTORE_BASE64 || process.env.KEYSTORE_BASE64 || process.env.ANDROID_KEYSTORE_BASE64 || ""],
+      ["STORE_PASSWORD", process.env.DINOCHROMIUMS_KEYSTORE_PASSWORD || process.env.KEYSTORE_PASSWORD || process.env.STORE_PASSWORD || ""],
+      ["KEY_PASSWORD", process.env.DINOCHROMIUMS_KEY_PASSWORD || process.env.KEY_PASSWORD || ""],
+      ["KEY_ALIAS", process.env.DINOCHROMIUMS_KEY_ALIAS || process.env.KEY_ALIAS || ""],
+      ["EXPECTED_CERT_SHA256", process.env.DINOCHROMIUMS_EXPECTED_CERT_SHA256 || process.env.EXPECTED_CERT_SHA256 || ""],
+      ["KEYSTORE_TYPE", process.env.DINOCHROMIUMS_KEYSTORE_TYPE || process.env.KEYSTORE_TYPE || "AUTO"]
     ]);
 const keystore = decodeKeystore(fields.get("KEYSTORE_BASE64"));
 const storePassword = fields.get("STORE_PASSWORD") || "";
