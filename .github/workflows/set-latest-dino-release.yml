@@ -1,0 +1,30 @@
+name: Set latest Dinochromiums release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/set-latest-dino-release.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to mark as Latest"
+        required: true
+        default: "dinochromiums-v47879760554"
+
+permissions:
+  contents: write
+
+jobs:
+  set-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark selected Dinochromiums release as Latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || 'dinochromiums-v47879760554' }}
+        run: |
+          set -euo pipefail
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --latest
+          echo "Marked $RELEASE_TAG as the latest Dinochromiums release."
