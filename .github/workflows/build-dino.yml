@@ -1,6 +1,12 @@
 name: Build Dinochromiums APK
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-dino.yml"
+      - "dinochromiums/**"
   workflow_dispatch:
 
 permissions:
@@ -68,10 +74,16 @@ jobs:
       - name: Build unsigned release APK
         run: gradle --no-daemon --stacktrace -p dinochromiums :app:assembleRelease
 
-      - name: Load the signing bundle from one explicit repository Secret
+      - name: Load signing material from a bundle or four individual repository Secrets
         shell: bash
         env:
           DINOCHROMIUMS_SIGNING_BUNDLE: ${{ secrets.DINOCHROMIUMS_SIGNING_BUNDLE }}
+          DINOCHROMIUMS_KEYSTORE_BASE64: ${{ secrets.DINOCHROMIUMS_KEYSTORE_BASE64 }}
+          DINOCHROMIUMS_KEYSTORE_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEYSTORE_PASSWORD }}
+          DINOCHROMIUMS_KEY_PASSWORD: ${{ secrets.DINOCHROMIUMS_KEY_PASSWORD }}
+          DINOCHROMIUMS_KEY_ALIAS: ${{ secrets.DINOCHROMIUMS_KEY_ALIAS }}
+          DINOCHROMIUMS_EXPECTED_CERT_SHA256: ${{ secrets.DINOCHROMIUMS_EXPECTED_CERT_SHA256 }}
+          DINOCHROMIUMS_KEYSTORE_TYPE: ${{ secrets.DINOCHROMIUMS_KEYSTORE_TYPE }}
         run: |
           set -euo pipefail
           node dinochromiums/scripts/resolve_signing_secrets.mjs
