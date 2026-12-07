@@ -4,7 +4,9 @@ plugins {
 
 val ciBuildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
     ?.toIntOrNull()
-val generatedVersionCode = ciBuildNumber ?: 1
+// Base 100 keeps versionCode increasing after the workflow file was recreated
+// (run numbers restarted), since earlier releases used versionCodes 1-11.
+val generatedVersionCode = (ciBuildNumber ?: 1) + 100
 val generatedVersionName = ciBuildNumber?.let { "1.$it" } ?: "1.0"
 
 android {
