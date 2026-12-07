@@ -5,8 +5,6 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
-import android.view.Surface;
-import android.os.Build;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
@@ -104,17 +102,13 @@ public final class MainActivity extends Activity {
     }
 
     private void applyGameFrameRate() {
-        // Window-level preference is supported on the app's minSdk (24).
+        // The original Dino game advances its simulation at 60 FPS.
+        // Request a matching display mode at the window level. Do not call
+        // View/WebView.setFrameRate here: that API is not available on the
+        // WebView API surface used by this project.
         WindowManager.LayoutParams attributes = getWindow().getAttributes();
         attributes.preferredRefreshRate = 60f;
         getWindow().setAttributes(attributes);
-
-        // On Android 11+, also annotate the WebView surface itself.
-        // DEFAULT is the correct compatibility mode for an interactive game
-        // (FIXED_SOURCE is intended for video playback).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && gameView != null) {
-            gameView.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
-        }
     }
 
     private void applyImmersiveMode() {
