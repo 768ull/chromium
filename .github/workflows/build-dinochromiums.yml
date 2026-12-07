@@ -18,7 +18,7 @@ on:
       - '.github/workflows/build-dinochromiums.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -138,12 +138,12 @@ jobs:
             --v4-signing-enabled true \
             --out "$OUTPUT" "$UNSIGNED"
 
-          test -s "$OUTPUT" || { echo "Signed APK is missing" >&2; exit 1; }
+          test -s "$OUTPUT" || { echo "Signed release APK is missing" >&2; exit 1; }
           test -s "$OUTPUT.idsig" || { echo "V4 .idsig sidecar is missing" >&2; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs "$OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-signature-check.txt"
           echo "V4 sidecar: $OUTPUT.idsig"
 
-      - name: Publish APK and external V4 signature
+      - name: Publish APK and external V4 signature as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: Dinochromiums-Release
@@ -152,3 +152,17 @@ jobs:
             Dinochromiums.apk.idsig
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish this build as an in-app downloadable version
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dinochromiums-v${{ github.run_number }}
+          name: Dinochromiums v${{ github.run_number }}
+          body: |
+            APK do Dinochromiums para Android.
+            Build: ${{ github.run_number }}
+            Commit: ${{ github.sha }}
+          files: |
+            Dinochromiums.apk
+            Dinochromiums.apk.idsig
+          fail_on_unmatched_files: true
