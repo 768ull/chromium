@@ -4,7 +4,7 @@
 
 import {assert} from 'chrome://resources/js/assert.js';
 
-import {FPS, IS_HIDPI, IS_MOBILE} from './constants.js';
+import {IS_HIDPI, IS_MOBILE} from './constants.js';
 import type {Dimensions} from './dimensions.js';
 import type {GameStateProvider} from './game_state_provider.js';
 import type {ImageSpriteProvider} from './image_sprite_provider.js';
@@ -46,7 +46,6 @@ export class Obstacle {
   private canvasCtx: CanvasRenderingContext2D;
   private spritePos: SpritePosition;
   private gapCoefficient: number;
-  private speedOffset: number = 0;
   private altGameModeActive: boolean;
   private imageSprite: CanvasImageSource;
   // For animated obstacles.
@@ -70,7 +69,7 @@ export class Obstacle {
     this.gapCoefficient =
         this.resourceProvider.hasSlowdown ? gapCoefficient * 2 : gapCoefficient;
     this.size = getRandomNum(1, maxObstacleLength);
-    this.xPos = dimensions.width + xOffset;
+    this.xPos = xPosition;
     this.altGameModeActive = isAltGameMode;
     const imageSprite = this.typeConfig.type === 'collectable' ?
         this.resourceProvider.getAltCommonImageSprite() :
@@ -126,12 +125,6 @@ export class Obstacle {
       this.collisionBoxes[2]!.x = this.width - this.collisionBoxes[2]!.width;
     }
 
-    // For obstacles that go at a different speed from the horizon.
-    if (this.typeConfig.speedOffset) {
-      this.speedOffset = Math.random() > 0.5 ? this.typeConfig.speedOffset :
-                                               -this.typeConfig.speedOffset;
-    }
-
     this.gap = this.getGap(this.gapCoefficient, speed);
 
     // Increase gap for audio cues enabled.
@@ -170,16 +163,10 @@ export class Obstacle {
   /**
    * Obstacle frame update.
    */
-  update(deltaTime: number, speed: number) {
+  update(deltaTime: number, _speed: number) {
     if (!this.remove) {
-      if (this.typeConfig.speedOffset) {
-        speed += this.speedOffset;
-      }
-      // Preserve sub-pixel motion. Flooring every frame makes the obstacle
-      // alternate between shorter and longer steps when Android's frame
-      // intervals vary, which is perceived as horizontal jitter.
-      this.xPos -= (speed * FPS / 1000) * deltaTime;
-
+      // Position is fixed. Animated obstacle sprites still advance their
+      // own animation frames below; the flying Dino only flaps its wings.
       // Update frame
       if (this.typeConfig.numFrames) {
         assert(this.typeConfig.frameRate);
