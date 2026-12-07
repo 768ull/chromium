@@ -126,7 +126,7 @@ export class Obstacle {
       this.collisionBoxes[2]!.x = this.width - this.collisionBoxes[2]!.width;
     }
 
-    // Preserve the original speed variation of flying obstacles.
+    // For obstacles that go at a different speed from the horizon.
     if (this.typeConfig.speedOffset) {
       this.speedOffset = Math.random() > 0.5 ? this.typeConfig.speedOffset :
                                                -this.typeConfig.speedOffset;
@@ -163,8 +163,7 @@ export class Obstacle {
 
     this.canvasCtx.drawImage(
         this.imageSprite, sourceX, this.spritePos.y, sourceWidth * this.size,
-        sourceHeight, Math.round(this.xPos), this.yPos,
-        this.typeConfig.width * this.size,
+        sourceHeight, this.xPos, this.yPos, this.typeConfig.width * this.size,
         this.typeConfig.height);
   }
 
@@ -173,23 +172,21 @@ export class Obstacle {
    */
   update(deltaTime: number, speed: number) {
     if (!this.remove) {
-      // Keep obstacle travel time-accurate while drawing at integer pixel
-      // coordinates to prevent sub-pixel sprite shimmer on Android.
       if (this.typeConfig.speedOffset) {
         speed += this.speedOffset;
       }
-      this.xPos -= (speed * FPS / 1000) * deltaTime;
+      this.xPos -= Math.floor((speed * FPS / 1000) * deltaTime);
 
       // Update frame
       if (this.typeConfig.numFrames) {
         assert(this.typeConfig.frameRate);
         this.timer += deltaTime;
-        // Retain leftover time so dropped/late Android frames do not shift the
-        // wing-flap cadence. The loop also catches up after a delayed frame.
-        while (this.timer >= this.typeConfig.frameRate) {
+        if (this.timer >= this.typeConfig.frameRate) {
           this.currentFrame =
-              (this.currentFrame + 1) % this.typeConfig.numFrames;
-          this.timer -= this.typeConfig.frameRate;
+              this.currentFrame === this.typeConfig.numFrames - 1 ?
+              0 :
+              this.currentFrame + 1;
+          this.timer = 0;
         }
       }
       this.draw();
