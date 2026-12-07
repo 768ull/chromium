@@ -14,6 +14,10 @@ on:
       - "components/neterror/resources/sounds/button-press.mp3"
       - "components/neterror/resources/sounds/hit.mp3"
       - "components/neterror/resources/sounds/score-reached.mp3"
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +28,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.ref_name == 'native-android-v1' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'native-android-v1') ||
       contains(toJSON(github.event.commits.*.added), '.github/workflows/build-dino-native.yml') ||
       contains(toJSON(github.event.commits.*.modified), '.github/workflows/build-dino-native.yml')
     runs-on: ubuntu-24.04
@@ -223,6 +228,7 @@ jobs:
           retention-days: 30
 
       - name: Publish native APK in GitHub Releases
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dinochromiums-native-v1-${{ github.run_id }}
