@@ -33,7 +33,7 @@ function decodeKeystore(value) {
   compact = compact
     .replace(/-----BEGIN [^-]+-----/g, "")
     .replace(/-----END [^-]+-----/g, "")
-    .replace(/\\s+/g, "");
+    .replace(/\s+/g, "");
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact) || compact.length < 160) {
     return null;
   }
