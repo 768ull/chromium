@@ -860,7 +860,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         distanceRan = 0f;
         currentSpeed = scaledInitialSpeed();
 
-        dinoX = showIntro ? 0f : TREX_START_X;
+        float initialDinoX = showIntro ? 0f : dinoInitialX;
+        dinoX = initialDinoX;
         dinoInitialX = dinoX;
         dinoY = GROUND_Y;
         previousDinoX = dinoX;
