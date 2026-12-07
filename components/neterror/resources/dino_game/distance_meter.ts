@@ -253,8 +253,14 @@ export class DistanceMeter {
     // cleared here as well before drawing either the current score or HI.
     // Clearing the whole overlay prevents stale digits and alpha buildup when
     // a new high score is registered or the score grows to six digits.
+    // The original Runner clears the shared game canvas once per frame.
+    // Our independent overlay must do the equivalent exactly once here.
+    // Reset alpha before clearing so the HI flash state cannot affect it.
+    this.canvasCtx.save();
+    this.canvasCtx.globalAlpha = 1;
     this.canvasCtx.clearRect(
         0, 0, SCORE_OVERLAY_WIDTH, SCORE_OVERLAY_HEIGHT);
+    this.canvasCtx.restore();
 
     // Draw the digits if not flashing.
     if (paint) {
@@ -272,13 +278,17 @@ export class DistanceMeter {
    */
   private drawHighScore() {
     if (this.highScore.length > 0) {
-      // The score overlay is not automatically cleared by Runner.clearCanvas.
-      // Clear the complete HI area before every draw (including its separate
-      // flashing animation) so the original 0.8 opacity is stable and never
-      // compounds into a darker, ghosted record.
-      this.canvasCtx.clearRect(0, 0, this.x, SCORE_OVERLAY_HEIGHT);
+      // Match upstream Chromium: HI is drawn once at 0.8 opacity on the
+      // freshly-cleared frame. When flashing outside update(), clear only the
+      // HI rectangle first; never composite the same translucent sprite over
+      // itself.
       this.canvasCtx.save();
-      this.canvasCtx.globalAlpha = .8;
+      this.canvasCtx.globalAlpha = 1;
+      this.canvasCtx.clearRect(
+          this.x - (this.maxScoreUnits * 2) * Dimensions.WIDTH, 0,
+          Dimensions.WIDTH * (this.highScore.length + 1),
+          SCORE_OVERLAY_HEIGHT);
+      this.canvasCtx.globalAlpha = 0.8;
       for (let i = this.highScore.length - 1; i >= 0; i--) {
         const characterToDraw = this.highScore[i]!;
         // Position of characterToDraw in sprite sheet, digits 0-9 are mapped
@@ -326,9 +336,9 @@ export class DistanceMeter {
         (this.defaultString + distance).substr(-this.maxScoreUnits);
 
     this.highScore = 'HI ' + highScoreStr;
-    // Game Over may stop the normal frame loop immediately after saving.
-    // Draw the updated record now; drawHighScore clears its own region first.
-    this.drawHighScore();
+    // Runner.update() draws the new record on the next normal frame, after
+    // clearing the overlay exactly once. This avoids double-compositing the
+    // translucent HI sprites during Game Over score registration.
   }
 
 
