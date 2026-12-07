@@ -26,6 +26,7 @@ jobs:
       - name: Checkout native game and original Chromium resources
         uses: actions/checkout@v4
         with:
+          ref: native-android-v1
           fetch-depth: 1
           filter: blob:none
           sparse-checkout-cone-mode: false

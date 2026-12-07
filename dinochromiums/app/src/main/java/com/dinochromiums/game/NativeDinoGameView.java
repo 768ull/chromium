@@ -224,6 +224,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float runningTime;
     private float lastFrameSeconds;
     private float dinoX = 0f;
+    private float dinoInitialX = 0f;
     private float dinoY = GROUND_Y;
     private float jumpVelocity;
     private float dinoAnimTimer;
@@ -433,6 +434,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         if (introActive) {
             introTime += delta;
             dinoX = Math.min(TREX_START_X, dinoX + (TREX_START_X / 1500f) * delta);
+            dinoInitialX = dinoX;
             if (introTime >= 400f) {
                 introActive = false;
                 runningTime = 0f;
@@ -479,7 +481,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         }
         if (scoreFlashing) {
             scoreFlashTimer += delta;
-            if (scoreFlashTimer > 500f) {
+            if (scoreFlashTimer > 250f) {
                 scoreFlashTimer = 0f;
                 scoreFlashCount++;
                 if (scoreFlashCount >= 6) scoreFlashing = false;
@@ -691,7 +693,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private boolean checkCollision(Obstacle obstacle) {
-        float trexWidth = ducking ? 59f : TREX_WIDTH;
+        float trexWidth = TREX_WIDTH;
         float trexHeight = TREX_HEIGHT;
         float left = dinoX + 1f;
         float top = dinoY + 1f;
@@ -761,6 +763,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         distanceRan = 0f;
         currentSpeed = scaledInitialSpeed();
         dinoX = 0f;
+        dinoInitialX = 0f;
         dinoY = GROUND_Y;
         dinoState = 1;
         dinoFrame = 0;
@@ -777,7 +780,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         nightMode = false;
         nightOpacity = 0f;
         nightTransitionTriggered = false;
-        playSound(pressSound);
         startJump();
     }
 
@@ -788,7 +790,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         runningTime = 0f;
         distanceRan = 0f;
         currentSpeed = scaledInitialSpeed();
-        dinoX = TREX_START_X;
+        dinoX = dinoInitialX;
         dinoY = GROUND_Y;
         dinoState = 1;
         dinoFrame = 0;
