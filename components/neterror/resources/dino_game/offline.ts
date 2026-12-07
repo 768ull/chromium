@@ -1662,16 +1662,8 @@ function updateCanvasScaling(
   const context = canvas.getContext('2d');
   assert(context);
 
-  // Query the various pixel ratios. The Android APK displays a full-width
-  // pixel-art canvas and clears/redraws it on every animation frame. Rendering
-  // a second/third device-pixel copy of that large surface on mobile WebView
-  // needlessly multiplies fill and compositing work. Keep the Android backing
-  // store at CSS resolution; the APK's pixelated canvas CSS preserves the
-  // intended hard-edged sprites when the surface is presented on the screen.
-  // Desktop Chromium keeps the original HiDPI behavior unchanged.
-  const isAndroidWebView = /Android/.test(window.navigator.userAgent);
-  const devicePixelRatio = isAndroidWebView ? 1 :
-      (Math.floor(window.devicePixelRatio) || 1);
+  // Query the various pixel ratios
+  const devicePixelRatio = Math.floor(window.devicePixelRatio) || 1;
   /** @suppress {missingProperties} */
   const backingStoreRatio = ('webkitBackingStorePixelRatio' in context) ?
       Math.floor(context.webkitBackingStorePixelRatio as number) :
