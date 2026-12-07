@@ -42,7 +42,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private static final float GAME_HEIGHT = 150f;
     private static final float FPS = 60f;
     private static final float MS_PER_FRAME = 1000f / FPS;
-    private static final float MAX_FRAME_DELTA_MS = 50f;
+    private static final long SIMULATION_STEP_NANOS = 1_000_000_000L / 60L;
+    private static final long MAX_FRAME_DELTA_NANOS = 50_000_000L;
+    private static final int MAX_CATCH_UP_STEPS = 4;
     private static final int BACKGROUND = Color.rgb(247, 247, 247);
     private static final String PREFS = "dinochromiums.native";
     private static final String HIGH_SCORE_KEY = "highScore";
@@ -142,6 +144,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         final float gap;
         final float[] boxes;
         float x;
+        float previousX;
         float frameTimer;
         int frame;
         boolean followingCreated;
@@ -155,6 +158,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             size = chosenSize;
             width = type.width * size;
             x = worldWidth + type.width;
+            previousX = x;
             if (type == PTERODACTYL) {
                 y = random.nextBoolean() ? 100f : 50f;
                 speedOffset = random.nextBoolean() ? type.speedOffset : -type.speedOffset;
@@ -175,11 +179,13 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
     private static final class CloudState {
         float x;
+        float previousX;
         final float y;
         final float gap;
 
         CloudState(float worldWidth, Random random) {
             x = worldWidth;
+            previousX = x;
             y = 30 + random.nextInt(42);
             gap = 100 + random.nextInt(301);
         }
@@ -230,11 +236,16 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private boolean highScoreDirty;
     // Chromium HorizonLine is made of two connected 600px source segments.
     private final float[] horizonX = {0f, 600f};
+    private final float[] previousHorizonX = {0f, 600f};
     private final int[] horizonSourceX = {SPRITE_HORIZON_X, SPRITE_HORIZON_X + 600};
     private long lastFrameNanos;
+    private long simulationAccumulatorNanos;
+    private float renderAlpha;
     private float dinoX = 0f;
     private float dinoInitialX = 0f;
     private float dinoY = GROUND_Y;
+    private float previousDinoX;
+    private float previousDinoY = GROUND_Y;
     private float jumpVelocity;
     private float dinoAnimTimer;
     private float dinoBlinkTimer;
@@ -325,6 +336,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
         resetClouds();
         placeStars();
+        synchronizePreviousRenderState();
     }
 
     @Override
@@ -332,7 +344,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         super.onAttachedToWindow();
         attached = true;
         lastFrameNanos = 0L;
-        scheduleFrame();    }
+        simulationAccumulatorNanos = 0L;
+        scheduleFrame();
+    }
 
     @Override
     protected void onDetachedFromWindow() {
@@ -349,6 +363,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
     public void onHostResume() {
         lastFrameNanos = 0L;
+        simulationAccumulatorNanos = 0L;
+        renderAlpha = 0f;
+        synchronizePreviousRenderState();
         scheduleFrame();
     }
 
@@ -356,6 +373,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         choreographer.removeFrameCallback(this);
         frameScheduled = false;
         lastFrameNanos = 0L;
+        simulationAccumulatorNanos = 0L;
+        renderAlpha = 0f;
+        synchronizePreviousRenderState();
         saveHighScore();
     }
 
@@ -371,20 +391,54 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         frameScheduled = false;
         if (!attached) return;
 
-        // Advance once per display VSync using elapsed time. Choreographer can
-        // now run at the panel's native 60/90/120 Hz without duplicate states.
+        // Keep gameplay physics at Chromium's 60 Hz simulation rate even when
+        // Android delivers frames at 90/120 Hz or a frame arrives late.
         long elapsedNanos = lastFrameNanos == 0L
                 ? 0L : Math.max(0L, frameTimeNanos - lastFrameNanos);
         lastFrameNanos = frameTimeNanos;
 
-        float elapsedMs = Math.min(
-                elapsedNanos / 1_000_000f, MAX_FRAME_DELTA_MS);
-        if (elapsedMs > 0f) {
-            updateGame(elapsedMs);
+        long cappedElapsedNanos = Math.min(elapsedNanos, MAX_FRAME_DELTA_NANOS);
+        if (cappedElapsedNanos > 0L) {
+            simulationAccumulatorNanos += cappedElapsedNanos;
+            int steps = 0;
+            while (simulationAccumulatorNanos >= SIMULATION_STEP_NANOS
+                    && steps < MAX_CATCH_UP_STEPS) {
+                synchronizePreviousRenderState();
+                updateGame(MS_PER_FRAME);
+                simulationAccumulatorNanos -= SIMULATION_STEP_NANOS;
+                steps++;
+            }
+
+            // Drop only whole overdue simulation steps under sustained overload.
+            // Keeping the fractional remainder prevents visible position jumps.
+            if (steps == MAX_CATCH_UP_STEPS
+                    && simulationAccumulatorNanos >= SIMULATION_STEP_NANOS) {
+                simulationAccumulatorNanos %= SIMULATION_STEP_NANOS;
+            }
+            renderAlpha = Math.min(1f,
+                    simulationAccumulatorNanos / (float) SIMULATION_STEP_NANOS);
         }
 
         postInvalidateOnAnimation();
         scheduleFrame();
+    }
+
+    private void synchronizePreviousRenderState() {
+        System.arraycopy(horizonX, 0, previousHorizonX, 0, horizonX.length);
+        previousDinoX = dinoX;
+        previousDinoY = dinoY;
+        for (int i = 0; i < obstacles.size(); i++) {
+            Obstacle obstacle = obstacles.get(i);
+            obstacle.previousX = obstacle.x;
+        }
+        for (int i = 0; i < clouds.size(); i++) {
+            CloudState cloud = clouds.get(i);
+            cloud.previousX = cloud.x;
+        }
+    }
+
+    private static float interpolate(float previous, float current, float alpha) {
+        return previous + (current - previous) * alpha;
     }
 
     @Override
@@ -400,6 +454,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         }
         resetClouds();
         placeStars();
+        synchronizePreviousRenderState();
     }
 
     private float scaledInitialSpeed() {
@@ -606,6 +661,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         if (horizonX[moving] <= -600f) {
             horizonX[moving] += 1200f;
             horizonX[following] = horizonX[moving] - 600f;
+            previousHorizonX[moving] = horizonX[moving];
             horizonSourceX[moving] = SPRITE_HORIZON_X
                     + (random.nextFloat() > 0.5f ? 600 : 0);
         }
@@ -813,6 +869,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         nightOpacity = 0f;
         nightTransitionTriggered = false;
         startJump();
+        synchronizePreviousRenderState();
     }
 
     private void restartGame() {
@@ -844,6 +901,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         nightMode = false;
         nightOpacity = 0f;
         nightTransitionTriggered = false;
+        synchronizePreviousRenderState();
         playSound(pressSound);
     }
 
@@ -924,15 +982,17 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private void drawClouds(Canvas canvas) {
         for (int i = 0; i < clouds.size(); i++) {
             CloudState cloud = clouds.get(i);
+            float cloudX = interpolate(cloud.previousX, cloud.x, renderAlpha);
             drawSprite(canvas, SPRITE_CLOUD_X, SPRITE_CLOUD_Y,
-                    92, 28, cloud.x, cloud.y, 46, 14);
+                    92, 28, cloudX, cloud.y, 46, 14);
         }
     }
 
     private void drawGround(Canvas canvas) {
         for (int i = 0; i < 2; i++) {
+            float groundX = interpolate(previousHorizonX[i], horizonX[i], renderAlpha);
             drawSprite(canvas, horizonSourceX[i], SPRITE_HORIZON_Y,
-                    1200, 24, horizonX[i], 127f, 600f, 12f);
+                    1200, 24, groundX, 127f, 600f, 12f);
         }
     }
 
@@ -951,8 +1011,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             int sh = obstacle.type.height * 2;
             int sourceX = spriteX + (sw * obstacle.size) * (obstacle.size - 1) / 2;
             if (obstacle.frame > 0) sourceX += sw * obstacle.frame;
+            float obstacleX = interpolate(obstacle.previousX, obstacle.x, renderAlpha);
             drawSprite(canvas, sourceX, 2, sw * obstacle.size, sh,
-                    obstacle.x, obstacle.y, obstacle.width, obstacle.type.height);
+                    obstacleX, obstacle.y, obstacle.width, obstacle.type.height);
         }
     }
 
@@ -985,10 +1046,11 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             sourceWidth = 88;
             destWidth = 44;
         }
-        float drawY = dinoY;
+        float drawX = interpolate(previousDinoX, dinoX, renderAlpha);
+        float drawY = interpolate(previousDinoY, dinoY, renderAlpha);
         drawSprite(canvas, SPRITE_TREX_X + frameOffset * 2,
                 SPRITE_TREX_Y, sourceWidth, sourceHeight,
-                dinoX, drawY, destWidth, destHeight);
+                drawX, drawY, destWidth, destHeight);
     }
 
     private void drawScore(Canvas canvas, float viewWidthDp) {
