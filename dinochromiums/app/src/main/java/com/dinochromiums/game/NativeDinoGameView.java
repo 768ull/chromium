@@ -144,7 +144,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         final float gap;
         final float[] boxes;
         float x;
-        float previousX;
         float frameTimer;
         int frame;
         boolean followingCreated;
@@ -158,7 +157,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             size = chosenSize;
             width = type.width * size;
             x = worldWidth + type.width;
-            previousX = x;
             if (type == PTERODACTYL) {
                 y = random.nextBoolean() ? 100f : 50f;
                 speedOffset = random.nextBoolean() ? type.speedOffset : -type.speedOffset;
@@ -236,7 +234,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private boolean highScoreDirty;
     // Chromium HorizonLine is made of two connected 600px source segments.
     private final float[] horizonX = {0f, 600f};
-    private final float[] previousHorizonX = {0f, 600f};
     private final int[] horizonSourceX = {SPRITE_HORIZON_X, SPRITE_HORIZON_X + 600};
     private long lastFrameNanos;
     private long simulationAccumulatorNanos;
@@ -244,8 +241,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     private float dinoX = 0f;
     private float dinoInitialX = 0f;
     private float dinoY = GROUND_Y;
-    private float previousDinoX;
-    private float previousDinoY = GROUND_Y;
     private float jumpVelocity;
     private float dinoAnimTimer;
     private float dinoBlinkTimer;
@@ -432,13 +427,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private void synchronizePreviousRenderState() {
-        System.arraycopy(horizonX, 0, previousHorizonX, 0, horizonX.length);
-        previousDinoX = dinoX;
-        previousDinoY = dinoY;
-        for (int i = 0; i < obstacles.size(); i++) {
-            Obstacle obstacle = obstacles.get(i);
-            obstacle.previousX = obstacle.x;
-        }
         for (int i = 0; i < clouds.size(); i++) {
             CloudState cloud = clouds.get(i);
             cloud.previousX = cloud.x;
@@ -603,10 +591,11 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
     private void updateJump(float delta) {
         float framesElapsed = delta / MS_PER_FRAME;
-        float movement = jumpVelocity * framesElapsed;
-        if (speedDrop) {
-            movement *= 3f;
-        }
+        // Match Chromium Trex.updateJump(): quantize each jump displacement
+        // to a whole logical pixel before moving the pixel-art sprite.
+        float movement = speedDrop
+                ? Math.round(jumpVelocity * 3f * framesElapsed)
+                : Math.round(jumpVelocity * framesElapsed);
         dinoY += movement;
         jumpVelocity += 0.6f * framesElapsed;
 
@@ -660,8 +649,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
     }
 
     private void updateGround(float delta) {
-        // Preserve sub-pixel movement instead of quantizing every frame.
-        float increment = currentSpeed * delta / MS_PER_FRAME;
+        // Match Chromium HorizonLine.update(): use whole logical pixels.
+        int increment = (int) Math.floor(currentSpeed * FPS / 1000f * delta);
         int moving = horizonX[0] <= 0f ? 0 : 1;
         int following = moving == 0 ? 1 : 0;
         horizonX[moving] -= increment;
@@ -669,7 +658,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         if (horizonX[moving] <= -600f) {
             horizonX[moving] += 1200f;
             horizonX[following] = horizonX[moving] - 600f;
-            previousHorizonX[moving] = horizonX[moving];
             horizonSourceX[moving] = SPRITE_HORIZON_X
                     + (random.nextFloat() > 0.5f ? 600 : 0);
         }
@@ -732,8 +720,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         for (int i = 0; i < obstacles.size(); i++) {
             Obstacle obstacle = obstacles.get(i);
             float speed = currentSpeed + obstacle.speedOffset;
-            // Fractional positions prevent the stop-start motion caused by floor().
-            obstacle.x -= speed * delta / MS_PER_FRAME;
+            // Match Chromium Obstacle.update(): whole-pixel movement.
+            obstacle.x -= (float) Math.floor(speed * FPS / 1000f * delta);
             if (obstacle.type.frames > 0) {
                 obstacle.frameTimer += delta;
                 while (obstacle.frameTimer >= obstacle.type.frameRate) {
@@ -864,8 +852,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         dinoX = initialDinoX;
         dinoInitialX = dinoX;
         dinoY = GROUND_Y;
-        previousDinoX = dinoX;
-        previousDinoY = dinoY;
         dinoState = 1;
         dinoFrame = 0;
         dinoAnimTimer = 0f;
@@ -882,8 +868,6 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
         horizonX[0] = 0f;
         horizonX[1] = 600f;
-        previousHorizonX[0] = 0f;
-        previousHorizonX[1] = 600f;
         horizonSourceX[0] = SPRITE_HORIZON_X;
         horizonSourceX[1] = SPRITE_HORIZON_X + 600;
 
@@ -1004,9 +988,9 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
     private void drawGround(Canvas canvas) {
         for (int i = 0; i < 2; i++) {
-            float groundX = interpolate(previousHorizonX[i], horizonX[i], renderAlpha);
+            // Keep the original pixel-art terrain aligned to logical pixels.
             drawSprite(canvas, horizonSourceX[i], SPRITE_HORIZON_Y,
-                    1200, 24, groundX, 127f, 600f, 12f);
+                    1200, 24, horizonX[i], 127f, 600f, 12f);
         }
     }
 
@@ -1025,9 +1009,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             int sh = obstacle.type.height * 2;
             int sourceX = spriteX + (sw * obstacle.size) * (obstacle.size - 1) / 2;
             if (obstacle.frame > 0) sourceX += sw * obstacle.frame;
-            float obstacleX = interpolate(obstacle.previousX, obstacle.x, renderAlpha);
             drawSprite(canvas, sourceX, 2, sw * obstacle.size, sh,
-                    obstacleX, obstacle.y, obstacle.width, obstacle.type.height);
+                    obstacle.x, obstacle.y, obstacle.width, obstacle.type.height);
         }
     }
 
@@ -1060,11 +1043,10 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             sourceWidth = 88;
             destWidth = 44;
         }
-        float drawX = interpolate(previousDinoX, dinoX, renderAlpha);
-        float drawY = interpolate(previousDinoY, dinoY, renderAlpha);
+        // Keep the original pixel-art Dino aligned to whole logical pixels.
         drawSprite(canvas, SPRITE_TREX_X + frameOffset * 2,
                 SPRITE_TREX_Y, sourceWidth, sourceHeight,
-                drawX, drawY, destWidth, destHeight);
+                dinoX, dinoY, destWidth, destHeight);
     }
 
     private void drawScore(Canvas canvas, float viewWidthDp) {
