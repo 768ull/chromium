@@ -180,9 +180,12 @@ jobs:
             exit 1
           }
 
-          # Verify the APK's embedded schemes. V4 is an external .idsig sidecar,
-          # not an embedded APK scheme, so its successful generation is checked separately.
-          VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$OUTPUT" 2>&1)"
+          # The app declares minSdk 24. By default, apksigner skips JAR/V1
+          # verification for minSdk >= 24, because Android 7+ uses V2/V3.
+          # Verify from API 23 explicitly to validate the V1 JAR signature too;
+          # this does not change the app's manifest minSdk (still 24).
+          # V4 is a separate .idsig sidecar and is checked for successful generation.
+          VERIFY_OUTPUT="$("$APKSIGNER" verify --min-sdk-version 23 --verbose --print-certs "$OUTPUT" 2>&1)"
           printf '%s\n' "$VERIFY_OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-signature-check.txt"
           for SCHEME in v1 v2 v3; do
             printf '%s\n' "$VERIFY_OUTPUT" | grep -Eiq "^Verified using ${SCHEME} scheme.*: true$" || {
