@@ -43,6 +43,13 @@ enum Config {
   HIGH_SCORE_HIT_AREA_PADDING = 4,
 }
 
+/**
+ * The score is drawn on its own transparent canvas fixed to the top edge of
+ * the phone. This keeps the score out of the gameplay/Game Over layout.
+ */
+const SCORE_OVERLAY_WIDTH = 260;
+const SCORE_OVERLAY_HEIGHT = 24;
+
 export class DistanceMeter {
   achievement: boolean = false;
 
@@ -72,15 +79,27 @@ export class DistanceMeter {
   constructor(
       canvas: HTMLCanvasElement, spritePos: SpritePosition, canvasWidth: number,
       imageSpriteProvider: ImageSpriteProvider) {
-    this.canvas = canvas;
-    const canvasContext = canvas.getContext('2d');
+    // Keep the original game canvas untouched. Draw only HI/current score on
+    // a transparent overlay fixed to the top-right of the Android viewport.
+    const scoreCanvas = document.createElement('canvas');
+    scoreCanvas.className = 'dino-score-overlay';
+    const pixelRatio = Math.max(1, window.devicePixelRatio || 1);
+    scoreCanvas.width = Math.round(SCORE_OVERLAY_WIDTH * pixelRatio);
+    scoreCanvas.height = Math.round(SCORE_OVERLAY_HEIGHT * pixelRatio);
+    scoreCanvas.style.width = SCORE_OVERLAY_WIDTH + 'px';
+    scoreCanvas.style.height = SCORE_OVERLAY_HEIGHT + 'px';
+    document.body.appendChild(scoreCanvas);
+
+    this.canvas = scoreCanvas;
+    const canvasContext = scoreCanvas.getContext('2d');
     assert(canvasContext);
+    canvasContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     this.canvasCtx = canvasContext;
     this.image = imageSpriteProvider.getRunnerImageSprite();
     this.spritePos = spritePos;
 
-    this.canvasWidth = canvasWidth;
-    this.init(canvasWidth);
+    this.canvasWidth = SCORE_OVERLAY_WIDTH;
+    this.init(SCORE_OVERLAY_WIDTH);
   }
 
 
@@ -105,8 +124,11 @@ export class DistanceMeter {
   /**
    * Calculate the xPos in the canvas.
    */
-  calcXpos(canvasWidth: number) {
-    this.x = canvasWidth - (Dimensions.DEST_WIDTH * (this.maxScoreUnits + 1));
+  calcXpos(_canvasWidth: number) {
+    // The score uses its own fixed-width overlay, independent of game canvas.
+    this.canvasWidth = SCORE_OVERLAY_WIDTH;
+    this.x = SCORE_OVERLAY_WIDTH -
+        (Dimensions.DEST_WIDTH * (this.maxScoreUnits + 1));
   }
 
   /**
@@ -290,14 +312,13 @@ export class DistanceMeter {
     let x = 0;
     let y = 0;
 
+    const canvasBounds = this.canvas.getBoundingClientRect();
     if (e instanceof TouchEvent) {
-      // Bounds for touch differ from pointer.
-      const canvasBounds = this.canvas.getBoundingClientRect();
       x = e.touches[0]!.clientX - canvasBounds.left;
       y = e.touches[0]!.clientY - canvasBounds.top;
     } else if (e instanceof MouseEvent) {
-      x = e.offsetX;
-      y = e.offsetY;
+      x = e.clientX - canvasBounds.left;
+      y = e.clientY - canvasBounds.top;
     }
 
     this.highScoreBounds = this.getHighScoreBounds();
@@ -362,11 +383,10 @@ export class DistanceMeter {
   private clearHighScoreBounds() {
     assert(this.highScoreBounds);
     this.canvasCtx.save();
-    this.canvasCtx.fillStyle = '#fff';
-    this.canvasCtx.rect(
+    this.canvasCtx.fillStyle = '#f7f7f7';
+    this.canvasCtx.fillRect(
         this.highScoreBounds.x, this.highScoreBounds.y,
         this.highScoreBounds.width, this.highScoreBounds.height);
-    this.canvasCtx.fill();
     this.canvasCtx.restore();
   }
 
