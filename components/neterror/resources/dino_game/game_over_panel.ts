@@ -276,7 +276,12 @@ export class GameOverPanel {
         this.currentFrame > 0 && this.currentFrame < animConfig.frames.length) {
       if (this.animTimer >= animConfig.msPerFrame) {
         this.currentFrame++;
-        this.drawRestartButton();
+        // The last valid frame is the square replay icon. The following tick
+        // only ends the animation; do not clear the canvas with an out-of-range
+        // sprite index, or the native incremental Canvas would erase that icon.
+        if (this.currentFrame < animConfig.frames.length) {
+          this.drawRestartButton();
+        }
       }
     } else if (
         !this.altGameModeActive &&
