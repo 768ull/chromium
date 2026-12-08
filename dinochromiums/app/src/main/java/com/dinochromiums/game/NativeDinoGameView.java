@@ -156,7 +156,7 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             }
             size = chosenSize;
             width = type.width * size;
-            x = worldWidth + type.width;
+            x = Math.round(worldWidth + type.width);
             if (type == PTERODACTYL) {
                 y = random.nextBoolean() ? 100f : 50f;
                 speedOffset = random.nextBoolean() ? type.speedOffset : -type.speedOffset;
@@ -499,7 +499,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
 
         if (introActive) {
             introTime += delta;
-            dinoX = Math.min(TREX_START_X, dinoX + (TREX_START_X / 1500f) * delta);
+            dinoX = Math.min(TREX_START_X,
+                    dinoX + Math.round((TREX_START_X / 1500f) * delta));
             dinoInitialX = dinoX;
             if (introTime >= 400f) {
                 introActive = false;
