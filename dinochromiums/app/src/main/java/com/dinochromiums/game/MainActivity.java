@@ -6,26 +6,25 @@ import android.view.View;
 import android.view.WindowManager;
 
 /**
- * Game-only native Android activity.
+ * Full-screen native Android shell for the original Chromium T-Rex Runner.
  *
- * The game is rendered by NativeDinoGameView on Android's hardware-accelerated
- * Canvas. There is no WebView, browser process, HTML page or JavaScript runtime.
+ * Game simulation and game state are executed by the bundled standalone V8
+ * engine. The Activity contains no WebView or Java reimplementation of Runner.
  */
 public final class MainActivity extends Activity {
-    private NativeDinoGameView gameView;
+    private ChromiumV8GameView gameView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
-        // The native simulation follows Chromium's original 60 Hz game cadence.
         WindowManager.LayoutParams windowAttributes = getWindow().getAttributes();
         windowAttributes.preferredRefreshRate = 60f;
         getWindow().setAttributes(windowAttributes);
         applyImmersiveMode();
 
-        gameView = new NativeDinoGameView(this);
+        gameView = new ChromiumV8GameView(this);
         gameView.setFocusable(true);
         gameView.setFocusableInTouchMode(true);
         setContentView(gameView);
