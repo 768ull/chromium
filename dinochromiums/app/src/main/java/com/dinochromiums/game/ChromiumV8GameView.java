@@ -553,12 +553,16 @@ public final class ChromiumV8GameView extends View
             sendInput("touchstart", 0);
             return true;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_UP
-                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            // Release a held jump first, then use Chromium's built-in Enter
+            // key-up restart path. It is reliable on touch-only Android and
+            // does not depend on synthetic pointer coordinates or hit tests.
             sendInput("touchend", 0);
-            // Chromium Runner uses pointerup for the tap-to-restart action
-            // after game over; ordinary touchend only releases a jump.
-            sendInput("pointerup", 0);
+            sendInput("restart", 13);
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            sendInput("touchend", 0);
             return true;
         }
         return true;
