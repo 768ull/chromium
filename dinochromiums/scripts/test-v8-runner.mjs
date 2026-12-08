@@ -100,6 +100,7 @@ for (const expectedX of [74, 146, 506]) {
   }
 }
 
+console.log("Runner state before restart:", JSON.stringify(globalThis.DinoNative.__testGameState()));
 const restartFrame = JSON.parse(globalThis.DinoNative.input("restart", 13));
 if (restartFrame.error) {
   throw new Error("Chromium Enter-key restart failed:\n" + restartFrame.error);
