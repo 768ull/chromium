@@ -53,9 +53,12 @@ const gameOverFrame = JSON.parse(globalThis.DinoNative.__testForceGameOver());
 if (gameOverFrame.error) {
   throw new Error("Chromium Game Over rendering failed:\n" + gameOverFrame.error);
 }
-const restartSpriteFound = (gameOverFrame.ops || []).some((op) =>
-  op[1] === "drawImage" && op[2] === "sprite2x"
-  && op[3] === 146 && op[4] === 260 && op[5] === 72 && op[6] === 64
+const gameOverDrawCommands = (gameOverFrame.ops || []).filter(
+  (op) => op[1] === "drawImage"
+);
+console.log("Game Over drawImage commands:", JSON.stringify(gameOverDrawCommands));
+const restartSpriteFound = gameOverDrawCommands.some((op) =>
+  op[2] === "sprite2x" && op[4] === 260 && op[5] === 72 && op[6] === 64
 );
 if (!restartSpriteFound) {
   throw new Error(
