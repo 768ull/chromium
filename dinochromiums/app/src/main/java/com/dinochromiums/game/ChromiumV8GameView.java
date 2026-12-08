@@ -40,6 +40,11 @@ import java.util.concurrent.Executors;
  * The original TypeScript game runs inside standalone V8. Its Canvas 2D calls
  * are recorded by native_host.js and replayed here through Android Canvas.
  * Android does not reimplement game physics, obstacle generation or collision.
+ *
+ * Resource split: V8/game simulation and command preparation run on CPU worker
+ * threads; Android Canvas is composited by HWUI on the GPU; working surfaces
+ * and immutable frame snapshots are kept in RAM and retired after publication.
+ * The hardware layer must remain enabled to avoid slow software composition.
  */
 public final class ChromiumV8GameView extends View
         implements Choreographer.FrameCallback {
