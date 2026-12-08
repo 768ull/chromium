@@ -9,9 +9,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
-import android.graphics.LinearGradient;
-import android.graphics.PorterDuffColorFilter;
-import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -33,7 +30,6 @@ import android.view.View;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayDeque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,14 +50,12 @@ public final class ChromiumV8GameView extends View
     private static final int THEME_AUTO = 0;
     private static final int THEME_LIGHT = 1;
     private static final int THEME_DARK = 2;
-    private static final int THEME_COLOR = 3;
     private static final int CONTROL_NONE = 0;
     private static final int CONTROL_PLAY = 1;
     private static final int CONTROL_SETTINGS = 2;
     private static final int CONTROL_THEME_AUTO = 3;
     private static final int CONTROL_THEME_LIGHT = 4;
     private static final int CONTROL_THEME_DARK = 5;
-    private static final int CONTROL_THEME_COLOR = 6;
     private static final float GAME_HEIGHT = 150f;
     private static final float SCORE_WIDTH = 260f;
     private static final float SCORE_HEIGHT = 24f;
@@ -94,61 +88,16 @@ public final class ChromiumV8GameView extends View
     private final Paint uiFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint uiStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint uiTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint colorWorldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint sandDetailPaint = new Paint();
-    private final LinearGradient colorDayGroundShader = new LinearGradient(
-            0f, 124f, 0f, GAME_HEIGHT,
-            new int[] {Color.rgb(241, 194, 111), Color.rgb(207, 130, 62),
-                    Color.rgb(132, 79, 43)},
-            new float[] {0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
-    private final LinearGradient colorNightGroundShader = new LinearGradient(
-            0f, 124f, 0f, GAME_HEIGHT,
-            new int[] {Color.rgb(93, 75, 67), Color.rgb(65, 54, 55),
-                    Color.rgb(35, 39, 54)},
-            new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-    private static final int[] SAND_MARK_X = {
-            18, 47, 83, 121, 158, 196, 235, 274,
-            315, 354, 392, 431, 470, 511, 552, 591
-    };
-    private static final int[] SAND_MARK_Y = {
-            139, 145, 135, 143, 148, 137, 146, 141,
-            149, 135, 144, 138, 147, 142, 136, 148
-    };
     private final Rect reusableSpriteSource = new Rect();
     private final RectF reusableSpriteDestination = new RectF();
     private final float[] reusableAlphaStack = new float[16];
     private final ColorMatrixColorFilter invertFilter;
-    private final PorterDuffColorFilter dinoDayFilter =
-            new PorterDuffColorFilter(Color.rgb(20, 66, 42), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter dinoNightFilter =
-            new PorterDuffColorFilter(Color.rgb(110, 166, 116), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter cactusDayFilter =
-            new PorterDuffColorFilter(Color.rgb(43, 119, 67), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter cactusNightFilter =
-            new PorterDuffColorFilter(Color.rgb(75, 133, 87), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter cloudDayFilter =
-            new PorterDuffColorFilter(Color.rgb(239, 248, 255), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter cloudNightFilter =
-            new PorterDuffColorFilter(Color.rgb(112, 137, 174), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter birdDayFilter =
-            new PorterDuffColorFilter(Color.rgb(139, 91, 51), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter birdNightFilter =
-            new PorterDuffColorFilter(Color.rgb(174, 145, 106), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter earthDayFilter =
-            new PorterDuffColorFilter(Color.rgb(176, 105, 48), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter earthNightFilter =
-            new PorterDuffColorFilter(Color.rgb(111, 87, 72), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter moonDayFilter =
-            new PorterDuffColorFilter(Color.rgb(247, 213, 139), PorterDuff.Mode.SRC_IN);
-    private final PorterDuffColorFilter moonNightFilter =
-            new PorterDuffColorFilter(Color.rgb(255, 235, 180), PorterDuff.Mode.SRC_IN);
     private final RectF settingsButtonBounds = new RectF();
     private final RectF playButtonBounds = new RectF();
     private final RectF settingsPanelBounds = new RectF();
     private final RectF themeAutoBounds = new RectF();
     private final RectF themeLightBounds = new RectF();
     private final RectF themeDarkBounds = new RectF();
-    private final RectF themeColorBounds = new RectF();
 
     // Chromium emits incremental Canvas commands. Keep each canvas as a
     // persistent bitmap instead of clearing the whole Android View per frame.
@@ -198,8 +147,11 @@ public final class ChromiumV8GameView extends View
         preferences = context.getApplicationContext().getSharedPreferences(
                 PREFS, Context.MODE_PRIVATE);
         highScore = Math.max(0, preferences.getInt(HIGH_SCORE_KEY, 0));
-        themeMode = Math.max(THEME_AUTO, Math.min(THEME_COLOR,
-                preferences.getInt(THEME_MODE_KEY, THEME_AUTO)));
+        int savedThemeMode = preferences.getInt(THEME_MODE_KEY, THEME_AUTO);
+        // Older builds stored Colorido as value 3. Reset it to automatic mode
+        // so removing that feature never leaves a stale setting selected.
+        themeMode = savedThemeMode > THEME_DARK
+                ? THEME_AUTO : Math.max(THEME_AUTO, savedThemeMode);
         runtime = new ChromiumV8Runtime(context);
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -246,13 +198,6 @@ public final class ChromiumV8GameView extends View
         uiStrokePaint.setStyle(Paint.Style.STROKE);
         uiTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         uiTextPaint.setTextAlign(Paint.Align.CENTER);
-        colorWorldPaint.setStyle(Paint.Style.FILL);
-        colorWorldPaint.setShader(new LinearGradient(
-                0f, 124f, 0f, GAME_HEIGHT,
-                new int[] {Color.rgb(241, 194, 111), Color.rgb(207, 130, 62),
-                        Color.rgb(132, 79, 43)},
-                new float[] {0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-        sandDetailPaint.setStyle(Paint.Style.FILL);
         textPaint.setColor(Color.DKGRAY);
         textPaint.setTextSize(16f);
     }
@@ -338,12 +283,7 @@ public final class ChromiumV8GameView extends View
     private boolean effectiveDarkMode() {
         if (themeMode == THEME_LIGHT) return false;
         if (themeMode == THEME_DARK) return true;
-        // The color palette follows Android's day/night schedule automatically.
         return isSystemNightMode();
-    }
-
-    private boolean isColorMode() {
-        return themeMode == THEME_COLOR;
     }
 
     private float nativeUiScale() {
@@ -580,81 +520,54 @@ public final class ChromiumV8GameView extends View
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         boolean useDarkPalette = darkMode || inverted;
-        boolean colorMode = isColorMode();
-        int background = colorMode
-                ? (darkMode ? Color.rgb(15, 27, 51) : Color.rgb(133, 203, 242))
-                : (useDarkPalette ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247));
+        int background = useDarkPalette
+                ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
         canvas.drawColor(background);
 
-        if (colorMode) {
-            drawColorWorld(canvas, darkMode);
-        }
-
         synchronized (surfaceLock) {
-        if (spriteSheet != null && hasRenderedFrame
-                && mainSurfaceBitmap != null && scoreSurfaceBitmap != null) {
-            float density = getResources().getDisplayMetrics().density;
-            float gameX = Math.max(0f, (getWidth() - logicalWidth * density) / 2f);
-            float gameY = Math.max(0f, (getHeight() - GAME_HEIGHT * density) / 2f);
+            if (spriteSheet != null && hasRenderedFrame
+                    && mainSurfaceBitmap != null && scoreSurfaceBitmap != null) {
+                float density = getResources().getDisplayMetrics().density;
+                float gameX = Math.max(0f,
+                        (getWidth() - logicalWidth * density) / 2f);
+                float gameY = Math.max(0f,
+                        (getHeight() - GAME_HEIGHT * density) / 2f);
 
-            Paint framePaint = !colorMode && useDarkPalette
-                    ? invertedBitmapPaint : surfacePaint;
-            framePaint.setAlpha(255);
-            framePaint.setColorFilter(!colorMode && useDarkPalette ? invertFilter : null);
+                Paint framePaint = useDarkPalette
+                        ? invertedBitmapPaint : surfacePaint;
+                framePaint.setAlpha(255);
+                framePaint.setColorFilter(useDarkPalette ? invertFilter : null);
 
-            canvas.save();
-            canvas.translate(gameX, gameY);
-            canvas.scale(density, density);
-            canvas.drawBitmap(mainSurfaceBitmap, 0f, 0f, framePaint);
-            canvas.restore();
+                canvas.save();
+                canvas.translate(gameX, gameY);
+                canvas.scale(density, density);
+                canvas.drawBitmap(mainSurfaceBitmap, 0f, 0f, framePaint);
+                canvas.restore();
 
-            // Keep the score independently pinned to the top edge of the
-            // display, rather than centering it vertically with the ground.
-            float scoreX = gameX
-                    + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
-            float scoreY = 6f * density;
-            canvas.save();
-            canvas.translate(scoreX, scoreY);
-            canvas.scale(density, density);
-            canvas.drawBitmap(scoreSurfaceBitmap, 0f, 0f, framePaint);
-            canvas.restore();
+                // Keep the score independently pinned to the top edge of the
+                // display rather than centering it vertically with the ground.
+                float scoreX = gameX
+                        + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
+                float scoreY = 6f * density;
+                canvas.save();
+                canvas.translate(scoreX, scoreY);
+                canvas.scale(density, density);
+                canvas.drawBitmap(scoreSurfaceBitmap, 0f, 0f, framePaint);
+                canvas.restore();
 
-            framePaint.setColorFilter(null);
-        }
+                framePaint.setColorFilter(null);
+            }
         }
 
         if (!runtimeError.isEmpty() && !hasRenderedFrame) {
             textPaint.setColor(useDarkPalette ? Color.WHITE : Color.DKGRAY);
-            canvas.drawText("Dinochromiums", 18f, getHeight() / 2f - 12f, textPaint);
+            canvas.drawText("Dinochromiums", 18f,
+                    getHeight() / 2f - 12f, textPaint);
             textPaint.setTextSize(12f);
-            canvas.drawText(runtimeError, 18f, getHeight() / 2f + 12f, textPaint);
+            canvas.drawText(runtimeError, 18f,
+                    getHeight() / 2f + 12f, textPaint);
         }
-        drawNativeControls(canvas, colorMode ? darkMode : useDarkPalette);
-    }
-
-    private void drawColorWorld(Canvas canvas, boolean night) {
-        float density = getResources().getDisplayMetrics().density;
-        float x = Math.max(0f, (getWidth() - logicalWidth * density) / 2f);
-        float y = Math.max(0f, (getHeight() - GAME_HEIGHT * density) / 2f);
-        canvas.save();
-        canvas.translate(x, y);
-        canvas.scale(density, density);
-
-        colorWorldPaint.setShader(
-                night ? colorNightGroundShader : colorDayGroundShader);
-        canvas.drawRect(0f, 124f, logicalWidth, GAME_HEIGHT, colorWorldPaint);
-
-        // Fixed pixel-sized sand grains. Their positions never animate, so
-        // they remain stable behind the scrolling original Chromium ground.
-        sandDetailPaint.setColor(night
-                ? Color.argb(145, 184, 146, 99) : Color.argb(175, 135, 81, 43));
-        for (int i = 0; i < SAND_MARK_X.length; i++) {
-            float markX = SAND_MARK_X[i] % Math.max(1, logicalWidth);
-            canvas.drawRect(markX, SAND_MARK_Y[i],
-                    markX + (i % 3 == 0 ? 2f : 1f),
-                    SAND_MARK_Y[i] + 1f, sandDetailPaint);
-        }
-        canvas.restore();
+        drawNativeControls(canvas, useDarkPalette);
     }
 
     private void drawNativeControls(Canvas canvas, boolean darkPalette) {
@@ -681,7 +594,6 @@ public final class ChromiumV8GameView extends View
             themeAutoBounds.setEmpty();
             themeLightBounds.setEmpty();
             themeDarkBounds.setEmpty();
-            themeColorBounds.setEmpty();
             return;
         }
 
@@ -689,7 +601,7 @@ public final class ChromiumV8GameView extends View
         float panelTop = margin + gearSize + 8f * density;
         float panelWidth = 194f * density;
         float rowHeight = 36f * density;
-        float panelHeight = 48f * density + rowHeight * 4f + 12f * density;
+        float panelHeight = 48f * density + rowHeight * 3f + 12f * density;
         settingsPanelBounds.set(panelLeft, panelTop,
                 panelLeft + panelWidth, panelTop + panelHeight);
         uiFillPaint.setColor(darkPalette
@@ -716,16 +628,12 @@ public final class ChromiumV8GameView extends View
                 rowLeft + rowWidth, firstTop + rowHeight * 2f);
         themeDarkBounds.set(rowLeft, firstTop + rowHeight * 2f,
                 rowLeft + rowWidth, firstTop + rowHeight * 3f);
-        themeColorBounds.set(rowLeft, firstTop + rowHeight * 3f,
-                rowLeft + rowWidth, firstTop + rowHeight * 4f);
         drawThemeRow(canvas, themeAutoBounds, "Automático",
                 themeMode == THEME_AUTO, darkPalette, density);
         drawThemeRow(canvas, themeLightBounds, "Dia / claro",
                 themeMode == THEME_LIGHT, darkPalette, density);
         drawThemeRow(canvas, themeDarkBounds, "Noite / escuro",
                 themeMode == THEME_DARK, darkPalette, density);
-        drawThemeRow(canvas, themeColorBounds, "Colorido (auto noite)",
-                themeMode == THEME_COLOR, darkPalette, density);
     }
 
     private void drawSettingsGear(Canvas canvas, RectF bounds, boolean darkPalette) {
@@ -835,7 +743,6 @@ public final class ChromiumV8GameView extends View
         if (control == CONTROL_THEME_AUTO) selectedTheme = THEME_AUTO;
         if (control == CONTROL_THEME_LIGHT) selectedTheme = THEME_LIGHT;
         if (control == CONTROL_THEME_DARK) selectedTheme = THEME_DARK;
-        if (control == CONTROL_THEME_COLOR) selectedTheme = THEME_COLOR;
         if (selectedTheme != themeMode) {
             themeMode = selectedTheme;
             preferences.edit().putInt(THEME_MODE_KEY, themeMode).apply();
@@ -864,7 +771,6 @@ public final class ChromiumV8GameView extends View
             if (themeAutoBounds.contains(x, y)) return CONTROL_THEME_AUTO;
             if (themeLightBounds.contains(x, y)) return CONTROL_THEME_LIGHT;
             if (themeDarkBounds.contains(x, y)) return CONTROL_THEME_DARK;
-            if (themeColorBounds.contains(x, y)) return CONTROL_THEME_COLOR;
             return CONTROL_SETTINGS;
         }
         if (!nativeGameStarted && playButtonBounds.contains(x, y)) {
@@ -980,41 +886,13 @@ public final class ChromiumV8GameView extends View
         src.set(sx, sy, sx + sw, sy + sh);
         dst.set(dx, dy, dx + dw, dy + dh);
 
-        // Store the unfiltered sprite in the persistent surface. Night-mode
-        // inversion is applied once when the complete surface is presented.
+        // Preserve Chromium's original monochrome sprite sheet. Night mode
+        // is applied once to the complete rendered surface, never per sprite.
         bitmapPaint.setAlpha((int) (255f * Math.max(0f,
                 Math.min(1f, recordedAlpha))));
-        PorterDuffColorFilter paletteFilter =
-                isColorMode() ? colorFilterForSprite(sx, sy, darkMode) : null;
-        bitmapPaint.setColorFilter(paletteFilter);
-        canvas.drawBitmap(spriteSheet, src, dst, bitmapPaint);
         bitmapPaint.setColorFilter(null);
+        canvas.drawBitmap(spriteSheet, src, dst, bitmapPaint);
         bitmapPaint.setAlpha(255);
-    }
-
-    private PorterDuffColorFilter colorFilterForSprite(
-            int sourceX, int sourceY, boolean night) {
-        if (sourceY >= 100 && sourceY < 132) {
-            return night ? earthNightFilter : earthDayFilter;
-        }
-        if (sourceY >= 0 && sourceY < 20) {
-            if (sourceX >= 1678 && sourceX < 2202) {
-                return night ? dinoNightFilter : dinoDayFilter;
-            }
-            if (sourceX >= 446 && sourceX < 954) {
-                return night ? cactusNightFilter : cactusDayFilter;
-            }
-            if (sourceX >= 166 && sourceX < 258) {
-                return night ? cloudNightFilter : cloudDayFilter;
-            }
-            if (sourceX >= 260 && sourceX < 446) {
-                return night ? birdNightFilter : birdDayFilter;
-            }
-            if (sourceX >= 954 && sourceX < 1294) {
-                return night ? moonNightFilter : moonDayFilter;
-            }
-        }
-        return null;
     }
 
     private void drawFillRect(Canvas canvas, JSONArray op, float alpha) {
