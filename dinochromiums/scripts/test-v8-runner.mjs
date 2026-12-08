@@ -76,7 +76,8 @@ if (!sawOriginalIntro) {
   throw new Error("The first jump did not enter Chromium's original intro sequence");
 }
 if (stateAfterIntro.playingIntro) {
-  throw new Error("Chromium's 400 ms intro never completed");
+  throw new Error("Chromium's 400 ms intro never completed: "
+    + JSON.stringify(stateAfterIntro));
 }
 if (!horizonMovedAfterIntro) {
   throw new Error("The ground/horizon did not start moving after the first-jump intro");
