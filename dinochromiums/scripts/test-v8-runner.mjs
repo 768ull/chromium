@@ -85,15 +85,32 @@ if (!globalThis.DinoNative.__testGameState().crashed) {
 // frames that resolve into the square replay/back icon.
 const expectedReplaySequence = [2, 74, 146, 218, 290, 362, 434, 506];
 const actualReplaySequence = [2];
+let finalReplayIconDrawn = false;
 for (let timestamp = 480; timestamp <= 2800; timestamp += 16) {
   const animationFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (animationFrame.error) {
     throw new Error("Game Over button animation failed:\\n" + animationFrame.error);
   }
-  for (const op of animationFrame.ops || []) {
+  const frameOps = animationFrame.ops || [];
+  const frameRestartXs = [];
+  for (const op of frameOps) {
     const sourceX = restartSpriteX(op);
-    if (sourceX !== null) actualReplaySequence.push(sourceX);
+    if (sourceX !== null) {
+      actualReplaySequence.push(sourceX);
+      frameRestartXs.push(sourceX);
+    }
   }
+  if (finalReplayIconDrawn &&
+      frameOps.some((op) => op[1] === "clearRect") &&
+      frameRestartXs.length === 0) {
+    throw new Error(
+      "Native Game Over cleared the final replay icon without drawing a replacement"
+    );
+  }
+  if (frameRestartXs.includes(506)) finalReplayIconDrawn = true;
+}
+if (!finalReplayIconDrawn) {
+  throw new Error("The final square replay icon was never drawn");
 }
 if (JSON.stringify(actualReplaySequence) !== JSON.stringify(expectedReplaySequence)) {
   throw new Error(
