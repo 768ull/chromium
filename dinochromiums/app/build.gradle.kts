@@ -15,7 +15,8 @@ android {
 
     defaultConfig {
         applicationId = "com.dinochromiums.game"
-        minSdk = 24
+        // The embedded J2V8 AAR declares Android API 26 as its minimum.
+        minSdk = 26
         targetSdk = 36
         versionCode = generatedVersionCode
         versionName = generatedVersionName
@@ -44,7 +45,7 @@ android {
     }
 }
 
-// No WebView, AndroidX WebKit, browser engine or external game engine dependency.
+// No WebView, AndroidX WebKit, browser view or external game engine.
 dependencies {
     // Standalone V8 runtime (Chromium's JavaScript engine), not Android WebView.
     // Fork includes modern V8 and 16 KB page-aligned Android native libraries.
