@@ -499,6 +499,12 @@
         for (var i = 0; i < callbacks.length; i++) {
           callbacks[i][1](state.now);
         }
+        // The original Runner's intro transition is 400 ms. Some native
+        // V8 builds do not run CSS animations, so arm the matching
+        // webkitAnimationEnd notification from the actual playingIntro state.
+        if (state.runner && state.runner.playingIntro && !state.introDeadline) {
+          state.introDeadline = state.now + 400;
+        }
       } catch (error) {
         state.lastError = String(error && error.stack || error);
       }
