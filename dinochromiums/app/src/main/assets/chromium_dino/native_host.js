@@ -547,7 +547,14 @@
       return {
         crashed: !!(state.runner && state.runner.crashed),
         playing: !!(state.runner && state.runner.playing),
-        paused: !!(state.runner && state.runner.paused)
+        paused: !!(state.runner && state.runner.paused),
+        runnerRafId: state.runner ? state.runner.raqId : null,
+        updatePending: state.runner ? !!state.runner.updatePending : null,
+        inView: state.runner && typeof state.runner.isCanvasInView === 'function'
+          ? state.runner.isCanvasInView() : null,
+        currentReplayFrame: state.runner && state.runner.gameOverPanel
+          ? state.runner.gameOverPanel.currentFrame : null,
+        now: state.now
       };
     },
     takeFrame: takeFrame
