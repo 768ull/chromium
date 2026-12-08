@@ -46,7 +46,7 @@ public final class ChromiumV8Runtime implements AutoCloseable {
 
     /** Creates V8, installs the host adapter and starts Chromium Runner. */
     public CompletableFuture<String> initialize(
-            int logicalWidth, int logicalHeight, int highScore) {
+            int logicalWidth, int logicalHeight, int highScore, boolean darkMode) {
         return submit(() -> {
             if (isolate == null) {
                 isolate = V8.createV8Runtime();
@@ -56,7 +56,8 @@ public final class ChromiumV8Runtime implements AutoCloseable {
             executeScript(
                     "DinoNative.boot(" + Math.max(240, logicalWidth) + ","
                             + Math.max(150, logicalHeight) + ","
-                            + Math.max(0, highScore) + ");",
+                            + Math.max(0, highScore) + ","
+                            + darkMode + ");",
                     "dino-native-boot.js");
             Object value = executeScript(
                     "DinoNative.start();", "dino-native-start.js");
@@ -76,6 +77,13 @@ public final class ChromiumV8Runtime implements AutoCloseable {
                     "dino-native-frame.js");
             return value == null ? "{}" : String.valueOf(value);
         });
+    }
+
+    /** Synchronize the Chromium media query with Android's current night mode. */
+    public CompletableFuture<String> setDarkMode(boolean darkMode) {
+        return simpleCall(
+                "DinoNative.setDarkMode(" + darkMode + ");",
+                "dino-native-dark-mode.js");
     }
 
     /** Send a touch or keyboard event to Runner.handleEvent(). */
