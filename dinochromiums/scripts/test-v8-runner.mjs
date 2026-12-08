@@ -21,13 +21,22 @@ if (!globalThis.DinoNative) {
   throw new Error("Native host adapter did not expose DinoNative");
 }
 
-globalThis.DinoNative.boot(360, 300, 0);
+globalThis.DinoNative.boot(360, 300, 0, false);
 const initial = JSON.parse(globalThis.DinoNative.start());
 if (initial.error) {
   throw new Error("Original Chromium Runner failed to initialize:\n" + initial.error);
 }
 if (!Array.isArray(initial.ops) || initial.ops.length === 0) {
   throw new Error("Original Runner initialized but did not emit native Canvas commands");
+}
+
+const nightFrame = JSON.parse(globalThis.DinoNative.setDarkMode(true));
+if (!nightFrame.inverted) {
+  throw new Error("Android night mode was not applied to the native scene");
+}
+const dayFrame = JSON.parse(globalThis.DinoNative.setDarkMode(false));
+if (dayFrame.inverted) {
+  throw new Error("Android day mode did not restore the light scene");
 }
 
 const touchDown = JSON.parse(globalThis.DinoNative.input("touchstart", 0));
@@ -56,16 +65,39 @@ if (gameOverFrame.error) {
 const gameOverDrawCommands = (gameOverFrame.ops || []).filter(
   (op) => op[1] === "drawImage"
 );
-const restartSpriteFound = gameOverDrawCommands.some((op) =>
+const restartSpriteX = (op) =>
   op[2] === "sprite2x" && op[4] === 130 && op[5] === 72 && op[6] === 64
+    ? op[3] : null;
+const initialLogoFrame = gameOverDrawCommands.some(
+  (op) => restartSpriteX(op) === 2
 );
-if (!restartSpriteFound) {
-  throw new Error(
-    "Game Over did not draw the actual replay sprite at the expected Chromium source coordinates"
-  );
+if (!initialLogoFrame) {
+  throw new Error("Game Over did not begin with Chromium's original logo frame");
 }
 if (!globalThis.DinoNative.__testGameState().crashed) {
   throw new Error("Test Game Over did not put the original Runner into crashed state");
+}
+
+// Advance the original GameOverPanel RAF queue at 60 Hz. It must show the
+// Chromium logo frames first, then the real replay/back icon from the sprite sheet.
+const replayFramesSeen = new Set([2]);
+for (let timestamp = 480; timestamp <= 2800; timestamp += 16) {
+  const animationFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
+  if (animationFrame.error) {
+    throw new Error("Game Over button animation failed:\\n" + animationFrame.error);
+  }
+  for (const op of animationFrame.ops || []) {
+    const sourceX = restartSpriteX(op);
+    if (sourceX !== null) replayFramesSeen.add(sourceX);
+  }
+}
+for (const expectedX of [74, 146, 506]) {
+  if (!replayFramesSeen.has(expectedX)) {
+    throw new Error(
+      "Original Game Over animation skipped sprite frame x=" + expectedX
+      + "; seen frames: " + JSON.stringify([...replayFramesSeen])
+    );
+  }
 }
 
 const restartFrame = JSON.parse(globalThis.DinoNative.input("restart", 13));
@@ -81,8 +113,8 @@ if (stateAfterRestart.crashed || !stateAfterRestart.playing) {
 }
 
 console.log(
-  "Standalone V8 smoke test passed: original Runner initialized, accepted touch, "
-  + "rendered the replay sprite, entered Game Over, restarted through Chromium Enter "
-  + "handling, and advanced animation frames. Canvas commands: "
+  "Standalone V8 smoke test passed: Android day/night sync, original Runner, "
+  + "touch, Chromium Game Over logo-to-replay animation, Enter-key restart, "
+  + "and animation frames. Canvas commands: "
   + (lastFrame.ops ? lastFrame.ops.length : 0)
 );
