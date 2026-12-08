@@ -272,6 +272,13 @@ public final class ChromiumV8GameView extends View
         return isSystemNightMode();
     }
 
+    private float nativeUiScale() {
+        float density = getResources().getDisplayMetrics().density;
+        if (getHeight() <= 0) return density;
+        // Keep the native controls inside short landscape displays.
+        return Math.min(density, Math.max(0.8f, getHeight() / 300f));
+    }
+
     private static String rootMessage(Throwable error) {
         Throwable root = error;
         while (root.getCause() != null) root = root.getCause();
@@ -512,7 +519,7 @@ public final class ChromiumV8GameView extends View
     }
 
     private void drawNativeControls(Canvas canvas, boolean darkPalette) {
-        float density = getResources().getDisplayMetrics().density;
+        float density = nativeUiScale();
         float margin = 12f * density;
         float gearSize = 38f * density;
         settingsButtonBounds.set(margin, margin,
@@ -580,7 +587,7 @@ public final class ChromiumV8GameView extends View
     private void drawSettingsGear(Canvas canvas, RectF bounds, boolean darkPalette) {
         float cx = bounds.centerX();
         float cy = bounds.centerY();
-        float density = getResources().getDisplayMetrics().density;
+        float density = nativeUiScale();
         float radius = 9f * density;
         int iconColor = darkPalette ? Color.WHITE : Color.DKGRAY;
 
@@ -608,7 +615,7 @@ public final class ChromiumV8GameView extends View
 
     private void drawNativeButton(Canvas canvas, RectF bounds, String label,
                                   boolean primary, boolean darkPalette) {
-        float density = getResources().getDisplayMetrics().density;
+        float density = nativeUiScale();
         uiFillPaint.setColor(primary
                 ? (darkPalette ? Color.rgb(235, 235, 235) : Color.rgb(65, 65, 65))
                 : (darkPalette ? Color.rgb(45, 45, 45) : Color.WHITE));
@@ -682,10 +689,19 @@ public final class ChromiumV8GameView extends View
         if (selectedTheme != themeMode) {
             themeMode = selectedTheme;
             preferences.edit().putInt(THEME_MODE_KEY, themeMode).apply();
-            runtime.setDarkMode(effectiveDarkMode()).whenComplete((json, error) -> {
+            CompletableFuture<String> applyTheme =
+                    runtime.setDarkMode(effectiveDarkMode());
+            if (nativeGameStarted) {
+                applyTheme = applyTheme.thenCompose(ignored -> runtime.resume());
+            }
+            applyTheme.whenComplete((json, error) -> {
                 if (error == null) acceptFrame(json);
                 else Log.w(TAG, "Unable to apply the selected game appearance", error);
-                mainHandler.post(this::invalidate);
+                mainHandler.post(() -> {
+                    resetFrameClock();
+                    requestNextFrame();
+                    invalidate();
+                });
             });
         }
         settingsOpen = false;
