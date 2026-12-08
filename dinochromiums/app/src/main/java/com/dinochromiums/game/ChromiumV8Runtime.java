@@ -14,20 +14,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Owns a standalone V8 isolate for the Chromium Dino JavaScript engine.
+ * Owns the standalone V8 isolate that runs Chromium's original Dino Runner.
  *
  * V8 objects are thread-affine. Every operation, including release(), is
- * therefore serialized on one dedicated worker thread. This class deliberately
- * does not use WebView or a browser process.
- *
- * The original Chromium Runner still needs a DOM/Canvas host adapter before it
- * can replace the current game view. Until that adapter is complete, this
- * class is an isolated runtime foundation and is not the active game loop.
+ * serialized on this dedicated thread. The host shim and bundled Chromium
+ * Runner run in the same isolate; Android receives recorded Canvas commands
+ * and forwards touch/keyboard input. No WebView or browser process is created.
  */
 public final class ChromiumV8Runtime implements AutoCloseable {
     private static final String TAG = "DinoChromiumV8";
-    private static final String SMOKE_TEST_ASSET =
-            "chromium_dino/v8_smoke_test.js";
+    private static final String HOST_ASSET =
+            "chromium_dino/native_host.js";
+    private static final String RUNNER_ASSET =
+            "chromium_dino/chromium-dino.js";
 
     private final Context appContext;
     private final ExecutorService v8Thread =
@@ -38,58 +37,116 @@ public final class ChromiumV8Runtime implements AutoCloseable {
             });
 
     private V8 isolate;
-    private boolean closed;
+    private volatile boolean closing;
+    private boolean initialized;
 
     public ChromiumV8Runtime(Context context) {
         appContext = context.getApplicationContext();
     }
 
-    /** Creates the V8 isolate and evaluates a packaged engine self-test. */
-    public CompletableFuture<String> initialize() {
-        CompletableFuture<String> result = new CompletableFuture<>();
-        v8Thread.execute(() -> {
-            try {
-                if (closed) {
-                    throw new IllegalStateException("V8 runtime is closed");
-                }
-                if (isolate == null) {
-                    isolate = V8.createV8Runtime();
-                }
-                String source = readAsset(SMOKE_TEST_ASSET);
-                Object value = isolate.executeScript(
-                        source, SMOKE_TEST_ASSET, 0);
-                String message = String.valueOf(value);
-                Log.i(TAG, "Standalone V8 initialized: " + message);
-                result.complete(message);
-            } catch (Throwable error) {
-                Log.e(TAG, "Unable to initialize standalone V8", error);
-                result.completeExceptionally(error);
+    /** Creates V8, installs the host adapter and starts Chromium Runner. */
+    public CompletableFuture<String> initialize(
+            int logicalWidth, int logicalHeight, int highScore) {
+        return submit(() -> {
+            if (isolate == null) {
+                isolate = V8.createV8Runtime();
             }
+            executeAsset(HOST_ASSET);
+            executeAsset(RUNNER_ASSET);
+            executeScript(
+                    "DinoNative.boot(" + Math.max(240, logicalWidth) + ","
+                            + Math.max(150, logicalHeight) + ","
+                            + Math.max(0, highScore) + ");",
+                    "dino-native-boot.js");
+            Object value = executeScript(
+                    "DinoNative.start();", "dino-native-start.js");
+            initialized = true;
+            String json = value == null ? "{}" : String.valueOf(value);
+            Log.i(TAG, "Original Chromium T-Rex Runner initialized in standalone V8");
+            return json;
         });
+    }
+
+    /** Advance the original Runner's requestAnimationFrame queue. */
+    public CompletableFuture<String> frame(double timestampMillis) {
+        return submit(() -> {
+            requireInitialized();
+            Object value = executeScript(
+                    "DinoNative.frame(" + timestampMillis + ");",
+                    "dino-native-frame.js");
+            return value == null ? "{}" : String.valueOf(value);
+        });
+    }
+
+    /** Send a touch or keyboard event to Runner.handleEvent(). */
+    public CompletableFuture<String> input(String eventType, int keyCode) {
+        return submit(() -> {
+            requireInitialized();
+            String safeType = eventType.replace("\\", "\\\\")
+                    .replace("'", "\\'");
+            Object value = executeScript(
+                    "DinoNative.input('" + safeType + "'," + keyCode + ");",
+                    "dino-native-input.js");
+            return value == null ? "{}" : String.valueOf(value);
+        });
+    }
+
+    /** Notify Chromium Runner that the logical viewport changed. */
+    public CompletableFuture<String> resize(int logicalWidth, int logicalHeight) {
+        return submit(() -> {
+            requireInitialized();
+            Object value = executeScript(
+                    "DinoNative.resize(" + Math.max(240, logicalWidth) + ","
+                            + Math.max(150, logicalHeight) + ");",
+                    "dino-native-resize.js");
+            return value == null ? "{}" : String.valueOf(value);
+        });
+    }
+
+    private CompletableFuture<String> submit(ScriptTask task) {
+        CompletableFuture<String> result = new CompletableFuture<>();
+        if (closing) {
+            result.completeExceptionally(
+                    new IllegalStateException("V8 runtime is closing"));
+            return result;
+        }
+        try {
+            v8Thread.execute(() -> {
+                try {
+                    if (closing) {
+                        throw new IllegalStateException("V8 runtime is closing");
+                    }
+                    result.complete(task.run());
+                } catch (Throwable error) {
+                    Log.e(TAG, "Chromium Runner execution failed", error);
+                    result.completeExceptionally(error);
+                }
+            });
+        } catch (RuntimeException rejected) {
+            result.completeExceptionally(rejected);
+        }
         return result;
     }
 
-    /** Evaluate engine JavaScript on the isolate's owning thread. */
-    public CompletableFuture<String> evaluate(String source, String sourceName) {
-        CompletableFuture<String> result = new CompletableFuture<>();
-        v8Thread.execute(() -> {
-            try {
-                if (closed || isolate == null) {
-                    throw new IllegalStateException("V8 runtime is not initialized");
-                }
-                Object value = isolate.executeScript(source, sourceName, 0);
-                result.complete(value == null ? "" : String.valueOf(value));
-            } catch (Throwable error) {
-                result.completeExceptionally(error);
-            }
-        });
-        return result;
+    private void requireInitialized() {
+        if (!initialized || isolate == null) {
+            throw new IllegalStateException(
+                    "Original Chromium Runner is not initialized");
+        }
+    }
+
+    private void executeAsset(String path) throws IOException {
+        executeScript(readAsset(path), path);
+    }
+
+    private Object executeScript(String source, String sourceName) {
+        return isolate.executeScript(source, sourceName, 0);
     }
 
     private String readAsset(String path) throws IOException {
         try (InputStream input = appContext.getAssets().open(path);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
+            byte[] buffer = new byte[16 * 1024];
             int count;
             while ((count = input.read(buffer)) != -1) {
                 output.write(buffer, 0, count);
@@ -100,13 +157,28 @@ public final class ChromiumV8Runtime implements AutoCloseable {
 
     @Override
     public void close() {
-        v8Thread.execute(() -> {
-            closed = true;
-            if (isolate != null) {
-                isolate.release();
-                isolate = null;
-            }
+        if (closing) return;
+        closing = true;
+        try {
+            v8Thread.execute(() -> {
+                try {
+                    initialized = false;
+                    if (isolate != null) {
+                        isolate.release();
+                        isolate = null;
+                    }
+                } catch (Throwable error) {
+                    Log.w(TAG, "V8 isolate release failed", error);
+                } finally {
+                    v8Thread.shutdown();
+                }
+            });
+        } catch (RuntimeException ignored) {
             v8Thread.shutdown();
-        });
+        }
+    }
+
+    private interface ScriptTask {
+        String run() throws Exception;
     }
 }
