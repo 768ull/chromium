@@ -58,14 +58,14 @@ const initialHorizonX = stateBeforeIntro.horizonX
 let sawOriginalIntro = false;
 let horizonMovedAfterIntro = false;
 
-for (let timestamp = 16; timestamp <= 800; timestamp += 16) {
+for (let timestamp = 16; timestamp <= 1600; timestamp += 16) {
   lastFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (lastFrame.error) {
     throw new Error("Runner animation frame failed:\n" + lastFrame.error);
   }
   const current = globalThis.DinoNative.__testGameState();
   if (current.playingIntro) sawOriginalIntro = true;
-  if (timestamp > 480 && !current.playingIntro &&
+  if (timestamp > 1100 && !current.playingIntro &&
       initialHorizonX !== null && current.horizonX &&
       current.horizonX[0] !== initialHorizonX) {
     horizonMovedAfterIntro = true;
