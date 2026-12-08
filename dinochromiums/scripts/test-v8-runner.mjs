@@ -47,8 +47,40 @@ for (const timestamp of [16, 32, 48, 416, 432, 448, 464]) {
   }
 }
 
+// Exercise the actual upstream Game Over/restart handlers, not a local
+// Java simulation. The native host exposes these hooks only to CI validation.
+const gameOverFrame = JSON.parse(globalThis.DinoNative.__testForceGameOver());
+if (gameOverFrame.error) {
+  throw new Error("Chromium Game Over rendering failed:\n" + gameOverFrame.error);
+}
+const restartSpriteFound = (gameOverFrame.ops || []).some((op) =>
+  op[1] === "drawImage" && op[2] === "sprite2x"
+  && op[3] === 146 && op[4] === 260 && op[5] === 72 && op[6] === 64
+);
+if (!restartSpriteFound) {
+  throw new Error(
+    "Game Over did not draw the actual replay sprite at the expected Chromium source coordinates"
+  );
+}
+if (!globalThis.DinoNative.__testGameState().crashed) {
+  throw new Error("Test Game Over did not put the original Runner into crashed state");
+}
+
+const restartFrame = JSON.parse(globalThis.DinoNative.input("restart", 13));
+if (restartFrame.error) {
+  throw new Error("Chromium Enter-key restart failed:\n" + restartFrame.error);
+}
+const stateAfterRestart = globalThis.DinoNative.__testGameState();
+if (stateAfterRestart.crashed || !stateAfterRestart.playing) {
+  throw new Error(
+    "Native restart action did not resume the original Chromium Runner: "
+    + JSON.stringify(stateAfterRestart)
+  );
+}
+
 console.log(
-  "Standalone V8 smoke test passed: original Runner initialized, "
-  + "accepted touch input, and advanced animation frames. "
-  + "Canvas commands: " + (lastFrame.ops ? lastFrame.ops.length : 0)
+  "Standalone V8 smoke test passed: original Runner initialized, accepted touch, "
+  + "rendered the replay sprite, entered Game Over, restarted through Chromium Enter "
+  + "handling, and advanced animation frames. Canvas commands: "
+  + (lastFrame.ops ? lastFrame.ops.length : 0)
 );
