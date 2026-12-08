@@ -168,6 +168,7 @@
   function FakeCanvasContext(canvas) {
     this.canvas = canvas;
     this._alpha = 1;
+    this._alphaStack = [];
     this.fillStyle = '#000000';
     this.strokeStyle = '#000000';
     this.lineWidth = 1;
@@ -179,8 +180,14 @@
       record(this.canvas, ['alpha', this._alpha]);
     }
   });
-  FakeCanvasContext.prototype.save = function () { record(this.canvas, ['save']); };
-  FakeCanvasContext.prototype.restore = function () { record(this.canvas, ['restore']); };
+  FakeCanvasContext.prototype.save = function () {
+    this._alphaStack.push(this._alpha);
+    record(this.canvas, ['save']);
+  };
+  FakeCanvasContext.prototype.restore = function () {
+    if (this._alphaStack.length) this._alpha = this._alphaStack.pop();
+    record(this.canvas, ['restore']);
+  };
   FakeCanvasContext.prototype.translate = function (x, y) {
     record(this.canvas, ['translate', Number(x) || 0, Number(y) || 0]);
   };
