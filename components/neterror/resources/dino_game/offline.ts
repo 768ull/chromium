@@ -63,7 +63,9 @@ const normalModeConfig: GameModeConfig = {
   audiocueProximityThreshold: 190,
   audiocueProximityThresholdMobileA11y: 250,
   gapCoefficient: 0.6,
-  invertDistance: 700,
+  // Native Android follows the device's automatic day/night appearance.
+  // Disable the score-triggered inversion cycle for this standalone port.
+  invertDistance: Number.MAX_SAFE_INTEGER,
   maxSpeed: 13,
   mobileSpeedCoefficient: 1.2,
   speed: 6,
@@ -74,7 +76,9 @@ const slowModeConfig: GameModeConfig = {
   audiocueProximityThreshold: 170,
   audiocueProximityThresholdMobileA11y: 220,
   gapCoefficient: 0.3,
-  invertDistance: 350,
+  // Native Android follows the device's automatic day/night appearance.
+  // Disable the score-triggered inversion cycle for this standalone port.
+  invertDistance: Number.MAX_SAFE_INTEGER,
   maxSpeed: 9,
   mobileSpeedCoefficient: 1.5,
   speed: 4.2,
