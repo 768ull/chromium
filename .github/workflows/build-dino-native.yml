@@ -1,13 +1,15 @@
-name: Build Dinochromiums Native APK
+name: Build Dinochromiums Native V8 APK
 
 on:
   push:
     branches:
-      - native-android-v1
+      - native-v8-engine
     paths:
       - ".github/workflows/build-dino-native.yml"
       - "dinochromiums/**"
       - "dinochromiums-icones-adaptativos.zip"
+      - "components/neterror/resources/dino_game/**"
+      - "components/neterror/resources/constants.ts"
       - "components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png"
       - "components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png"
       - "components/neterror/resources/sounds/button-press.mp3"
@@ -26,13 +28,15 @@ jobs:
       - name: Checkout native game and original Chromium resources
         uses: actions/checkout@v4
         with:
-          ref: native-android-v1
+          ref: native-v8-engine
           fetch-depth: 1
           filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /dinochromiums/
             /dinochromiums-icones-adaptativos.zip
+            /components/neterror/resources/dino_game/
+            /components/neterror/resources/constants.ts
             /components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png
             /components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png
             /components/neterror/resources/sounds/button-press.mp3
@@ -65,6 +69,14 @@ jobs:
           set -euo pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
           yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Bundle the original Chromium T-Rex Runner for standalone V8
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix dinochromiums install --no-audit --no-fund
+          npm --prefix dinochromiums run build:game
+          test -s dinochromiums/app/src/main/assets/chromium_dino/chromium-dino.js
 
       - name: Package original Chromium sprite sheets, sounds and adaptive icon
         run: python3 dinochromiums/scripts/prepare_assets.py
@@ -147,7 +159,7 @@ jobs:
           UNSIGNED="dinochromiums/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$UNSIGNED" || { echo "Unsigned native release APK was not produced" >&2; exit 1; }
           ALIGNED="$RUNNER_TEMP/Dinochromiums-Native-aligned.apk"
-          OUTPUT="$GITHUB_WORKSPACE/Dinochromiums-Native.apk"
+          OUTPUT="$GITHUB_WORKSPACE/Dinochromiums-Native-V8.apk"
 
           "$ZIPALIGN" -f -v 4 "$UNSIGNED" "$ALIGNED"
           "$ZIPALIGN" -c -v 4 "$ALIGNED"
@@ -171,6 +183,14 @@ jobs:
           test -s "$OUTPUT" || { echo "Signed native APK is missing" >&2; exit 1; }
           test -s "$OUTPUT.idsig" || { echo "V4 .idsig sidecar is missing" >&2; exit 1; }
           "$ZIPALIGN" -c -v 4 "$OUTPUT"
+          "$UNZIP" -Z1 "$OUTPUT" | grep -Fq 'assets/chromium_dino/chromium-dino.js' || {
+            echo "The packaged APK is missing the original Chromium Runner bundle." >&2
+            exit 1
+          }
+          "$UNZIP" -Z1 "$OUTPUT" | grep -Fq 'assets/chromium_dino/native_host.js' || {
+            echo "The packaged APK is missing the native V8 host adapter." >&2
+            exit 1
+          }
 
           BADGING="$("$AAPT" dump badging "$OUTPUT")"
           printf '%s\n' "$BADGING" | grep -Fq "package: name='com.dinochromiums.game'" || {
@@ -179,7 +199,7 @@ jobs:
           }
 
           VERIFY_OUTPUT="$("$APKSIGNER" verify --min-sdk-version 23 --verbose --print-certs "$OUTPUT" 2>&1)"
-          printf '%s\n' "$VERIFY_OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-native-signature-check.txt"
+          printf '%s\n' "$VERIFY_OUTPUT" | tee "$RUNNER_TEMP/dinochromiums-native-v8-signature-check.txt"
           for SCHEME in v1 v2 v3; do
             printf '%s\n' "$VERIFY_OUTPUT" | grep -Eiq "^Verified using ${SCHEME} scheme.*: true$" || {
               echo "APK signature verification failed for ${SCHEME^^}" >&2
@@ -202,28 +222,30 @@ jobs:
           fi
 
           echo "APK package: com.dinochromiums.game"
-          echo "Native runtime: Android Canvas + Choreographer; no WebView dependency."
+          echo "Native runtime: standalone V8 + original Chromium Runner + Android Canvas; no WebView."
           echo "V1, V2 and V3 verified; V4 sidecar generated."
           rm -rf "$SIGNING_DIR" "$ALIGNED"
 
       - name: Publish native APK and V4 signature as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Dinochromiums-Native-V1
+          name: Dinochromiums-Native-V8
           path: |
-            Dinochromiums-Native.apk
-            Dinochromiums-Native.apk.idsig
+            Dinochromiums-Native-V8.apk
+            Dinochromiums-Native-V8.apk.idsig
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish native APK in GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: dinochromiums-native-v1-${{ github.run_id }}
-          name: Dinochromiums Native V1 - build ${{ github.run_number }}
+          tag_name: dinochromiums-native-v8-${{ github.run_id }}
+          name: Dinochromiums Native V8 - build ${{ github.run_number }}
           body: |
-            Dinochromiums Native V1 for Android.
-            Native Canvas + Choreographer runtime; no WebView.
+            Dinochromiums Native V8 for Android.
+            Original Chromium T-Rex Runner game logic executed by the standalone V8 runtime.
+            Android renders the original Canvas draw stream; no WebView.
+            Standalone V8 + original Chromium Runner + Android Canvas/Choreographer; no WebView.
             Build: ${{ github.run_number }}
             Commit: ${{ github.sha }}
             Persistent repository release signing key; V1, V2, V3 verified and V4 sidecar generated.
