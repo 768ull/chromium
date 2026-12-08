@@ -112,7 +112,9 @@ if (!globalThis.DinoNative.__testGameState().crashed) {
 const expectedReplaySequence = [2, 74, 146, 218, 290, 362, 434, 506];
 const actualReplaySequence = [2];
 let finalReplayIconDrawn = false;
-for (let timestamp = 480; timestamp <= 2800; timestamp += 16) {
+const gameOverStartTime = globalThis.DinoNative.__testGameState().now;
+for (let timestamp = gameOverStartTime + 16;
+     timestamp <= gameOverStartTime + 2400; timestamp += 16) {
   const animationFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (animationFrame.error) {
     throw new Error("Game Over button animation failed:\\n" + animationFrame.error);
