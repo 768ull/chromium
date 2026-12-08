@@ -421,11 +421,20 @@ public final class ChromiumV8GameView extends View
                 } else {
                     try {
                         renderExecutor.execute(() -> {
-                            if (!disposed) applyFrame(json);
-                            mainHandler.post(() -> {
-                                frameInFlight = false;
-                                if (!disposed) postInvalidateOnAnimation();
-                            });
+                            try {
+                                if (!disposed) applyFrame(json);
+                            } catch (Throwable renderError) {
+                                if (!disposed) {
+                                    runtimeError = "Falha ao desenhar quadro do Chromium: "
+                                            + rootMessage(renderError);
+                                    Log.e(TAG, runtimeError, renderError);
+                                }
+                            } finally {
+                                mainHandler.post(() -> {
+                                    frameInFlight = false;
+                                    if (!disposed) postInvalidateOnAnimation();
+                                });
+                            }
                         });
                     } catch (RuntimeException rejected) {
                         mainHandler.post(() -> {
@@ -479,6 +488,7 @@ public final class ChromiumV8GameView extends View
             JSONArray operations = payload.optJSONArray("ops");
             if (operations != null && operations.length() > 0 && spriteSheet != null) {
                 synchronized (surfaceLock) {
+                    if (disposed) return;
                     renderOperations(operations);
                     hasRenderedFrame = true;
                 }
@@ -501,7 +511,7 @@ public final class ChromiumV8GameView extends View
             runtimeError = "Resposta inválida do motor Chromium: "
                     + rootMessage(parseError);
             Log.e(TAG, runtimeError, parseError);
-            invalidate();
+            postInvalidateOnAnimation();
         }
     }
 
