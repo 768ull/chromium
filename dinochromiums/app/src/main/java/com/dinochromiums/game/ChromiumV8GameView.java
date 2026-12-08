@@ -14,6 +14,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.os.Handler;
@@ -44,6 +45,16 @@ public final class ChromiumV8GameView extends View
     private static final String TAG = "DinoChromiumNative";
     private static final String PREFS = "dinochromiums.native.v8";
     private static final String HIGH_SCORE_KEY = "highScore";
+    private static final String THEME_MODE_KEY = "themeMode";
+    private static final int THEME_AUTO = 0;
+    private static final int THEME_LIGHT = 1;
+    private static final int THEME_DARK = 2;
+    private static final int CONTROL_NONE = 0;
+    private static final int CONTROL_PLAY = 1;
+    private static final int CONTROL_SETTINGS = 2;
+    private static final int CONTROL_THEME_AUTO = 3;
+    private static final int CONTROL_THEME_LIGHT = 4;
+    private static final int CONTROL_THEME_DARK = 5;
     private static final float GAME_HEIGHT = 150f;
     private static final float SCORE_WIDTH = 260f;
     private static final float SCORE_HEIGHT = 24f;
@@ -66,7 +77,16 @@ public final class ChromiumV8GameView extends View
     private final Paint clearPaint = new Paint();
     private final Paint fillRectPaint = new Paint();
     private final Paint strokeRectPaint = new Paint();
+    private final Paint uiFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint uiStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint uiTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ColorMatrixColorFilter invertFilter;
+    private final RectF settingsButtonBounds = new RectF();
+    private final RectF playButtonBounds = new RectF();
+    private final RectF settingsPanelBounds = new RectF();
+    private final RectF themeAutoBounds = new RectF();
+    private final RectF themeLightBounds = new RectF();
+    private final RectF themeDarkBounds = new RectF();
 
     // Chromium emits incremental Canvas commands. Keep each canvas as a
     // persistent bitmap instead of clearing the whole Android View per frame.
@@ -80,6 +100,7 @@ public final class ChromiumV8GameView extends View
     private volatile int logicalWidth = 600;
     private volatile int logicalHeight = 150;
     private volatile boolean inverted;
+    private volatile boolean darkMode;
     private volatile String runtimeError = "";
     private volatile boolean frameInFlight;
     private volatile boolean engineReady;
@@ -88,6 +109,11 @@ public final class ChromiumV8GameView extends View
     private boolean initializationStarted;
     private boolean frameScheduled;
     private boolean foreground = true;
+    private boolean nativeGameStarted;
+    private boolean settingsOpen;
+    private int themeMode;
+    private int pressedControl = CONTROL_NONE;
+    private boolean forwardedGameTouch;
     // Fixed 60 Hz simulation clock. Choreographer may run at 90/120 Hz;
     // feeding every display callback directly made the original 60 FPS game
     // run too fast and made distance-based animations flicker.
@@ -110,6 +136,8 @@ public final class ChromiumV8GameView extends View
         preferences = context.getApplicationContext().getSharedPreferences(
                 PREFS, Context.MODE_PRIVATE);
         highScore = Math.max(0, preferences.getInt(HIGH_SCORE_KEY, 0));
+        themeMode = Math.max(THEME_AUTO, Math.min(THEME_DARK,
+                preferences.getInt(THEME_MODE_KEY, THEME_AUTO)));
         runtime = new ChromiumV8Runtime(context);
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -152,6 +180,10 @@ public final class ChromiumV8GameView extends View
         fillRectPaint.setAntiAlias(false);
         strokeRectPaint.setStyle(Paint.Style.STROKE);
         strokeRectPaint.setAntiAlias(false);
+        uiFillPaint.setStyle(Paint.Style.FILL);
+        uiStrokePaint.setStyle(Paint.Style.STROKE);
+        uiTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        uiTextPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(Color.DKGRAY);
         textPaint.setTextSize(16f);
     }
@@ -207,7 +239,7 @@ public final class ChromiumV8GameView extends View
         ensureSurfaceCanvases();
         resetFrameClock();
         engineElapsedMillis = 0d;
-        runtime.initialize(logicalWidth, logicalHeight, highScore, isSystemNightMode())
+        runtime.initialize(logicalWidth, logicalHeight, highScore, effectiveDarkMode())
                 .whenComplete((json, error) -> mainHandler.post(() -> {
                     if (disposed) return;
                     if (error != null) {
@@ -232,6 +264,12 @@ public final class ChromiumV8GameView extends View
     private void resetFrameClock() {
         lastVsyncNanos = 0L;
         frameAccumulatorNanos = 0L;
+    }
+
+    private boolean effectiveDarkMode() {
+        if (themeMode == THEME_LIGHT) return false;
+        if (themeMode == THEME_DARK) return true;
+        return isSystemNightMode();
     }
 
     private static String rootMessage(Throwable error) {
@@ -336,6 +374,7 @@ public final class ChromiumV8GameView extends View
             mainCanvasId = payload.optInt("mainCanvasId", mainCanvasId);
             scoreCanvasId = payload.optInt("scoreCanvasId", scoreCanvasId);
             inverted = payload.optBoolean("inverted", inverted);
+            darkMode = payload.optBoolean("darkMode", darkMode);
 
             JSONArray operations = payload.optJSONArray("ops");
             if (operations != null && operations.length() > 0 && spriteSheet != null) {
@@ -428,7 +467,9 @@ public final class ChromiumV8GameView extends View
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        int background = inverted ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
+        boolean useDarkPalette = darkMode || inverted;
+        int background = useDarkPalette
+                ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
         canvas.drawColor(background);
 
         if (spriteSheet != null && hasRenderedFrame
@@ -437,9 +478,9 @@ public final class ChromiumV8GameView extends View
             float gameX = Math.max(0f, (getWidth() - logicalWidth * density) / 2f);
             float gameY = Math.max(0f, (getHeight() - GAME_HEIGHT * density) / 2f);
 
-            Paint framePaint = inverted ? invertedBitmapPaint : surfacePaint;
+            Paint framePaint = useDarkPalette ? invertedBitmapPaint : surfacePaint;
             framePaint.setAlpha(255);
-            framePaint.setColorFilter(inverted ? invertFilter : null);
+            framePaint.setColorFilter(useDarkPalette ? invertFilter : null);
 
             canvas.save();
             canvas.translate(gameX, gameY);
@@ -462,11 +503,222 @@ public final class ChromiumV8GameView extends View
         }
 
         if (!runtimeError.isEmpty() && !hasRenderedFrame) {
-            textPaint.setColor(inverted ? Color.WHITE : Color.DKGRAY);
+            textPaint.setColor(useDarkPalette ? Color.WHITE : Color.DKGRAY);
             canvas.drawText("Dinochromiums", 18f, getHeight() / 2f - 12f, textPaint);
             textPaint.setTextSize(12f);
             canvas.drawText(runtimeError, 18f, getHeight() / 2f + 12f, textPaint);
         }
+        drawNativeControls(canvas, useDarkPalette);
+    }
+
+    private void drawNativeControls(Canvas canvas, boolean darkPalette) {
+        float density = getResources().getDisplayMetrics().density;
+        float margin = 12f * density;
+        float gearSize = 38f * density;
+        settingsButtonBounds.set(margin, margin,
+                margin + gearSize, margin + gearSize);
+        drawSettingsGear(canvas, settingsButtonBounds, darkPalette);
+
+        if (!nativeGameStarted) {
+            float buttonWidth = 148f * density;
+            float buttonHeight = 50f * density;
+            float left = (getWidth() - buttonWidth) / 2f;
+            float top = (getHeight() - buttonHeight) / 2f;
+            playButtonBounds.set(left, top, left + buttonWidth, top + buttonHeight);
+            drawNativeButton(canvas, playButtonBounds, "Play!", true, darkPalette);
+        } else {
+            playButtonBounds.setEmpty();
+        }
+
+        if (!settingsOpen) {
+            settingsPanelBounds.setEmpty();
+            themeAutoBounds.setEmpty();
+            themeLightBounds.setEmpty();
+            themeDarkBounds.setEmpty();
+            return;
+        }
+
+        float panelLeft = margin;
+        float panelTop = margin + gearSize + 8f * density;
+        float panelWidth = 194f * density;
+        float rowHeight = 36f * density;
+        float panelHeight = 48f * density + rowHeight * 3f + 12f * density;
+        settingsPanelBounds.set(panelLeft, panelTop,
+                panelLeft + panelWidth, panelTop + panelHeight);
+        uiFillPaint.setColor(darkPalette
+                ? Color.rgb(35, 35, 35) : Color.rgb(250, 250, 250));
+        canvas.drawRoundRect(settingsPanelBounds, 12f * density,
+                12f * density, uiFillPaint);
+        uiStrokePaint.setColor(darkPalette
+                ? Color.rgb(125, 125, 125) : Color.rgb(175, 175, 175));
+        canvas.drawRoundRect(settingsPanelBounds, 12f * density,
+                12f * density, uiStrokePaint);
+
+        uiTextPaint.setTextSize(14f * density);
+        uiTextPaint.setTextAlign(Paint.Align.LEFT);
+        uiTextPaint.setColor(darkPalette ? Color.WHITE : Color.DKGRAY);
+        canvas.drawText("Aparência", panelLeft + 12f * density,
+                panelTop + 28f * density, uiTextPaint);
+
+        float rowLeft = panelLeft + 8f * density;
+        float rowWidth = panelWidth - 16f * density;
+        float firstTop = panelTop + 40f * density;
+        themeAutoBounds.set(rowLeft, firstTop,
+                rowLeft + rowWidth, firstTop + rowHeight);
+        themeLightBounds.set(rowLeft, firstTop + rowHeight,
+                rowLeft + rowWidth, firstTop + rowHeight * 2f);
+        themeDarkBounds.set(rowLeft, firstTop + rowHeight * 2f,
+                rowLeft + rowWidth, firstTop + rowHeight * 3f);
+        drawThemeRow(canvas, themeAutoBounds, "Automático",
+                themeMode == THEME_AUTO, darkPalette, density);
+        drawThemeRow(canvas, themeLightBounds, "Dia / claro",
+                themeMode == THEME_LIGHT, darkPalette, density);
+        drawThemeRow(canvas, themeDarkBounds, "Noite / escuro",
+                themeMode == THEME_DARK, darkPalette, density);
+    }
+
+    private void drawSettingsGear(Canvas canvas, RectF bounds, boolean darkPalette) {
+        float cx = bounds.centerX();
+        float cy = bounds.centerY();
+        float density = getResources().getDisplayMetrics().density;
+        float radius = 9f * density;
+        int iconColor = darkPalette ? Color.WHITE : Color.DKGRAY;
+
+        uiFillPaint.setColor(darkPalette
+                ? Color.rgb(38, 38, 38) : Color.rgb(250, 250, 250));
+        canvas.drawRoundRect(bounds, 10f * density, 10f * density, uiFillPaint);
+        uiStrokePaint.setColor(darkPalette
+                ? Color.rgb(130, 130, 130) : Color.rgb(170, 170, 170));
+        canvas.drawRoundRect(bounds, 10f * density, 10f * density, uiStrokePaint);
+        uiStrokePaint.setColor(iconColor);
+        uiStrokePaint.setStrokeWidth(2f * density);
+        for (int i = 0; i < 8; i++) {
+            double angle = Math.PI * 2d * i / 8d;
+            float x1 = cx + (float) Math.cos(angle) * radius;
+            float y1 = cy + (float) Math.sin(angle) * radius;
+            float x2 = cx + (float) Math.cos(angle) * (radius + 4f * density);
+            float y2 = cy + (float) Math.sin(angle) * (radius + 4f * density);
+            canvas.drawLine(x1, y1, x2, y2, uiStrokePaint);
+        }
+        canvas.drawCircle(cx, cy, radius, uiStrokePaint);
+        uiFillPaint.setColor(iconColor);
+        canvas.drawCircle(cx, cy, 3f * density, uiFillPaint);
+        uiStrokePaint.setStrokeWidth(1.5f);
+    }
+
+    private void drawNativeButton(Canvas canvas, RectF bounds, String label,
+                                  boolean primary, boolean darkPalette) {
+        float density = getResources().getDisplayMetrics().density;
+        uiFillPaint.setColor(primary
+                ? (darkPalette ? Color.rgb(235, 235, 235) : Color.rgb(65, 65, 65))
+                : (darkPalette ? Color.rgb(45, 45, 45) : Color.WHITE));
+        canvas.drawRoundRect(bounds, 12f * density, 12f * density, uiFillPaint);
+        uiStrokePaint.setColor(darkPalette
+                ? Color.rgb(170, 170, 170) : Color.rgb(100, 100, 100));
+        canvas.drawRoundRect(bounds, 12f * density, 12f * density, uiStrokePaint);
+        uiTextPaint.setTextAlign(Paint.Align.CENTER);
+        uiTextPaint.setTextSize(18f * density);
+        uiTextPaint.setColor(primary
+                ? (darkPalette ? Color.rgb(25, 25, 25) : Color.WHITE)
+                : (darkPalette ? Color.WHITE : Color.DKGRAY));
+        float baseline = bounds.centerY()
+                - (uiTextPaint.ascent() + uiTextPaint.descent()) / 2f;
+        canvas.drawText(label, bounds.centerX(), baseline, uiTextPaint);
+    }
+
+    private void drawThemeRow(Canvas canvas, RectF bounds, String label,
+                              boolean selected, boolean darkPalette, float density) {
+        uiFillPaint.setColor(selected
+                ? (darkPalette ? Color.rgb(76, 76, 76) : Color.rgb(225, 225, 225))
+                : (darkPalette ? Color.rgb(35, 35, 35) : Color.rgb(250, 250, 250)));
+        canvas.drawRoundRect(bounds, 7f * density, 7f * density, uiFillPaint);
+        uiTextPaint.setTextAlign(Paint.Align.LEFT);
+        uiTextPaint.setTextSize(13f * density);
+        uiTextPaint.setColor(darkPalette ? Color.WHITE : Color.DKGRAY);
+        float baseline = bounds.centerY()
+                - (uiTextPaint.ascent() + uiTextPaint.descent()) / 2f;
+        canvas.drawText(label, bounds.left + 10f * density, baseline, uiTextPaint);
+        if (selected) {
+            uiTextPaint.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText("✓", bounds.right - 10f * density, baseline, uiTextPaint);
+        }
+    }
+
+    private void handleNativeControl(int control) {
+        if (control == CONTROL_SETTINGS) {
+            settingsOpen = !settingsOpen;
+            if (nativeGameStarted && engineReady) {
+                CompletableFuture<String> action = settingsOpen
+                        ? runtime.pause() : runtime.resume();
+                action.whenComplete((json, error) -> {
+                    if (error == null) acceptFrame(json);
+                    else Log.w(TAG, "Unable to pause/resume while settings are open", error);
+                    mainHandler.post(() -> {
+                        resetFrameClock();
+                        requestNextFrame();
+                        invalidate();
+                    });
+                });
+            }
+            invalidate();
+            return;
+        }
+
+        if (control == CONTROL_PLAY && !nativeGameStarted) {
+            nativeGameStarted = true;
+            settingsOpen = false;
+            invalidate();
+            // Let the original Chromium Runner perform its first touch/jump,
+            // intro animation and horizon start sequence.
+            sendInput("touchstart", 0);
+            sendInput("touchend", 0);
+            return;
+        }
+
+        int selectedTheme = themeMode;
+        if (control == CONTROL_THEME_AUTO) selectedTheme = THEME_AUTO;
+        if (control == CONTROL_THEME_LIGHT) selectedTheme = THEME_LIGHT;
+        if (control == CONTROL_THEME_DARK) selectedTheme = THEME_DARK;
+        if (selectedTheme != themeMode) {
+            themeMode = selectedTheme;
+            preferences.edit().putInt(THEME_MODE_KEY, themeMode).apply();
+            runtime.setDarkMode(effectiveDarkMode()).whenComplete((json, error) -> {
+                if (error == null) acceptFrame(json);
+                else Log.w(TAG, "Unable to apply the selected game appearance", error);
+                mainHandler.post(this::invalidate);
+            });
+        }
+        settingsOpen = false;
+        invalidate();
+    }
+
+    private int hitTestNativeControls(float x, float y) {
+        if (settingsButtonBounds.contains(x, y)) return CONTROL_SETTINGS;
+        if (settingsOpen) {
+            if (themeAutoBounds.contains(x, y)) return CONTROL_THEME_AUTO;
+            if (themeLightBounds.contains(x, y)) return CONTROL_THEME_LIGHT;
+            if (themeDarkBounds.contains(x, y)) return CONTROL_THEME_DARK;
+            return CONTROL_SETTINGS;
+        }
+        if (!nativeGameStarted && playButtonBounds.contains(x, y)) {
+            return CONTROL_PLAY;
+        }
+        return CONTROL_NONE;
+    }
+
+    private void resumeAfterSettingsOutsideTap() {
+        if (settingsOpen && nativeGameStarted && engineReady) {
+            runtime.resume().whenComplete((json, error) -> {
+                if (error == null) acceptFrame(json);
+                mainHandler.post(() -> {
+                    resetFrameClock();
+                    requestNextFrame();
+                    invalidate();
+                });
+            });
+        }
+        settingsOpen = false;
+        invalidate();
     }
 
     private void drawSurface(Canvas target, JSONArray operations, int canvasId) {
@@ -602,20 +854,46 @@ public final class ChromiumV8GameView extends View
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!engineReady || disposed) return true;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        int action = event.getActionMasked();
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            pressedControl = hitTestNativeControls(event.getX(), event.getY());
+            if (pressedControl != CONTROL_NONE) return true;
+            if (settingsOpen || !nativeGameStarted) return true;
+
+            forwardedGameTouch = true;
             sendInput("touchstart", 0);
             return true;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            // Release a held jump first, then use Chromium's built-in Enter
-            // key-up restart path. It is reliable on touch-only Android and
-            // does not depend on synthetic pointer coordinates or hit tests.
-            sendInput("touchend", 0);
-            sendInput("restart", 13);
+
+        if (action == MotionEvent.ACTION_UP) {
+            if (pressedControl != CONTROL_NONE) {
+                int releasedControl = pressedControl;
+                pressedControl = CONTROL_NONE;
+                int hitControl = hitTestNativeControls(event.getX(), event.getY());
+                if (releasedControl == hitControl) {
+                    handleNativeControl(releasedControl);
+                } else if (settingsOpen) {
+                    resumeAfterSettingsOutsideTap();
+                }
+                return true;
+            }
+            if (settingsOpen) {
+                resumeAfterSettingsOutsideTap();
+                return true;
+            }
+            if (forwardedGameTouch && nativeGameStarted) {
+                sendInput("touchend", 0);
+                sendInput("restart", 13);
+            }
+            forwardedGameTouch = false;
             return true;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            sendInput("touchend", 0);
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            pressedControl = CONTROL_NONE;
+            if (forwardedGameTouch) sendInput("touchend", 0);
+            forwardedGameTouch = false;
             return true;
         }
         return true;
@@ -624,6 +902,9 @@ public final class ChromiumV8GameView extends View
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         int chromiumCode = mapKeyCode(keyCode);
+        if (!nativeGameStarted || settingsOpen) {
+            return chromiumCode != 0 || super.onKeyDown(keyCode, event);
+        }
         if (chromiumCode != 0) {
             sendInput("keydown", chromiumCode);
             return true;
@@ -634,6 +915,9 @@ public final class ChromiumV8GameView extends View
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         int chromiumCode = mapKeyCode(keyCode);
+        if (!nativeGameStarted || settingsOpen) {
+            return chromiumCode != 0 || super.onKeyUp(keyCode, event);
+        }
         if (chromiumCode != 0) {
             sendInput("keyup", chromiumCode);
             return true;
@@ -669,7 +953,7 @@ public final class ChromiumV8GameView extends View
 
     public void onSystemThemeChanged() {
         if (!engineReady || disposed) return;
-        runtime.setDarkMode(isSystemNightMode()).whenComplete((json, error) -> {
+        runtime.setDarkMode(effectiveDarkMode()).whenComplete((json, error) -> {
             if (error != null) {
                 Log.w(TAG, "Unable to synchronize Android day/night appearance", error);
             } else {
@@ -683,7 +967,7 @@ public final class ChromiumV8GameView extends View
         foreground = true;
         resetFrameClock();
         if (engineReady && !disposed) {
-            runtime.setDarkMode(isSystemNightMode())
+            runtime.setDarkMode(effectiveDarkMode())
                     .thenCompose(ignored -> runtime.resume())
                     .whenComplete((json, error) -> {
                         if (error == null) acceptFrame(json);
