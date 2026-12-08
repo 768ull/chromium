@@ -554,6 +554,8 @@
           ? state.runner.isCanvasInView() : null,
         currentReplayFrame: state.runner && state.runner.gameOverPanel
           ? state.runner.gameOverPanel.currentFrame : null,
+        gameOverAnimationPending: !!(state.runner && state.runner.gameOverPanel
+          && state.runner.gameOverPanel.gameOverRafId),
         now: state.now
       };
     },
