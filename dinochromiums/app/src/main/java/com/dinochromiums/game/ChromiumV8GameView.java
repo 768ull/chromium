@@ -2,6 +2,7 @@ package com.dinochromiums.game;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -46,6 +47,7 @@ public final class ChromiumV8GameView extends View
     private static final float GAME_HEIGHT = 150f;
     private static final float SCORE_WIDTH = 260f;
     private static final float SCORE_HEIGHT = 24f;
+    private static final long FRAME_INTERVAL_NANOS = 1_000_000_000L / 60L;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Choreographer choreographer = Choreographer.getInstance();
@@ -62,6 +64,8 @@ public final class ChromiumV8GameView extends View
     private final Paint invertedBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint surfacePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint clearPaint = new Paint();
+    private final Paint fillRectPaint = new Paint();
+    private final Paint strokeRectPaint = new Paint();
     private final ColorMatrixColorFilter invertFilter;
 
     // Chromium emits incremental Canvas commands. Keep each canvas as a
@@ -84,7 +88,12 @@ public final class ChromiumV8GameView extends View
     private boolean initializationStarted;
     private boolean frameScheduled;
     private boolean foreground = true;
-    private long engineStartNanos;
+    // Fixed 60 Hz simulation clock. Choreographer may run at 90/120 Hz;
+    // feeding every display callback directly made the original 60 FPS game
+    // run too fast and made distance-based animations flicker.
+    private long lastVsyncNanos;
+    private long frameAccumulatorNanos;
+    private double engineElapsedMillis;
     private int highScore;
 
     public ChromiumV8GameView(Context context) {
@@ -139,6 +148,10 @@ public final class ChromiumV8GameView extends View
         surfacePaint.setAntiAlias(false);
         clearPaint.setStyle(Paint.Style.FILL);
         clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        fillRectPaint.setStyle(Paint.Style.FILL);
+        fillRectPaint.setAntiAlias(false);
+        strokeRectPaint.setStyle(Paint.Style.STROKE);
+        strokeRectPaint.setAntiAlias(false);
         textPaint.setColor(Color.DKGRAY);
         textPaint.setTextSize(16f);
     }
@@ -192,8 +205,9 @@ public final class ChromiumV8GameView extends View
         logicalHeight = Math.max(150, Math.round(getHeight()
                 / getResources().getDisplayMetrics().density));
         ensureSurfaceCanvases();
-        engineStartNanos = System.nanoTime();
-        runtime.initialize(logicalWidth, logicalHeight, highScore)
+        resetFrameClock();
+        engineElapsedMillis = 0d;
+        runtime.initialize(logicalWidth, logicalHeight, highScore, isSystemNightMode())
                 .whenComplete((json, error) -> mainHandler.post(() -> {
                     if (disposed) return;
                     if (error != null) {
@@ -207,6 +221,17 @@ public final class ChromiumV8GameView extends View
                     }
                     invalidate();
                 }));
+    }
+
+    private boolean isSystemNightMode() {
+        int nightMask = getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void resetFrameClock() {
+        lastVsyncNanos = 0L;
+        frameAccumulatorNanos = 0L;
     }
 
     private static String rootMessage(Throwable error) {
@@ -234,21 +259,50 @@ public final class ChromiumV8GameView extends View
     public void doFrame(long frameTimeNanos) {
         frameScheduled = false;
         if (!attached || !foreground || !engineReady || disposed) return;
-        if (!frameInFlight) {
+
+        if (lastVsyncNanos == 0L) {
+            lastVsyncNanos = frameTimeNanos;
+            frameAccumulatorNanos = FRAME_INTERVAL_NANOS;
+        } else {
+            long elapsed = Math.max(0L, frameTimeNanos - lastVsyncNanos);
+            lastVsyncNanos = frameTimeNanos;
+            if (frameInFlight) {
+                // Keep at most one pending tick while V8 or the UI is busy.
+                // Dropping excess time avoids a catch-up burst that makes
+                // the dinosaur and obstacles jump ahead after a slow frame.
+                frameAccumulatorNanos = Math.min(
+                        FRAME_INTERVAL_NANOS,
+                        frameAccumulatorNanos + elapsed);
+            } else {
+                frameAccumulatorNanos = Math.min(
+                        FRAME_INTERVAL_NANOS * 2L,
+                        frameAccumulatorNanos + elapsed);
+            }
+        }
+
+        if (!frameInFlight && frameAccumulatorNanos >= FRAME_INTERVAL_NANOS) {
+            frameAccumulatorNanos -= FRAME_INTERVAL_NANOS;
+            if (frameAccumulatorNanos >= FRAME_INTERVAL_NANOS) {
+                frameAccumulatorNanos = 0L;
+            }
+
             frameInFlight = true;
-            double elapsedMillis = Math.max(
-                    0d, (frameTimeNanos - engineStartNanos) / 1_000_000d);
-            runtime.frame(elapsedMillis).whenComplete((json, error) -> {
-                frameInFlight = false;
-                if (error != null) {
-                    runtimeError = "Falha no motor Chromium: " + rootMessage(error);
-                    Log.e(TAG, runtimeError, error);
-                    mainHandler.post(this::invalidate);
-                } else {
-                    acceptFrame(json);
-                    mainHandler.post(this::postInvalidateOnAnimation);
-                }
-            });
+            engineElapsedMillis += FRAME_INTERVAL_NANOS / 1_000_000d;
+            double frameTimestamp = engineElapsedMillis;
+            runtime.frame(frameTimestamp).whenComplete((json, error) ->
+                    mainHandler.post(() -> {
+                        frameInFlight = false;
+                        if (disposed) return;
+                        if (error != null) {
+                            runtimeError = "Falha no motor Chromium: " + rootMessage(error);
+                            Log.e(TAG, runtimeError, error);
+                            invalidate();
+                        } else {
+                            // Render the frame before allowing another V8 tick.
+                            acceptFrame(json);
+                            postInvalidateOnAnimation();
+                        }
+                    }));
         }
         requestNextFrame();
     }
@@ -516,7 +570,7 @@ public final class ChromiumV8GameView extends View
 
     private void drawFillRect(Canvas canvas, JSONArray op, float alpha) {
         if (op.length() < 7) return;
-        Paint paint = new Paint();
+        Paint paint = fillRectPaint;
         paint.setColor(parseColor(op.optString(6, "#f7f7f7")));
         paint.setAlpha((int) (Color.alpha(paint.getColor()) * alpha));
         canvas.drawRect((float) op.optDouble(2, 0),
@@ -527,8 +581,7 @@ public final class ChromiumV8GameView extends View
 
     private void drawStrokeRect(Canvas canvas, JSONArray op, float alpha) {
         if (op.length() < 8) return;
-        Paint paint = new Paint();
-        paint.setStyle(Paint.Style.STROKE);
+        Paint paint = strokeRectPaint;
         paint.setStrokeWidth((float) op.optDouble(7, 1));
         paint.setColor(parseColor(op.optString(6, "#000000")));
         paint.setAlpha((int) (Color.alpha(paint.getColor()) * alpha));
@@ -614,17 +667,32 @@ public final class ChromiumV8GameView extends View
         });
     }
 
+    public void onSystemThemeChanged() {
+        if (!engineReady || disposed) return;
+        runtime.setDarkMode(isSystemNightMode()).whenComplete((json, error) -> {
+            if (error != null) {
+                Log.w(TAG, "Unable to synchronize Android day/night appearance", error);
+            } else {
+                acceptFrame(json);
+                mainHandler.post(this::postInvalidateOnAnimation);
+            }
+        });
+    }
+
     public void onHostResume() {
         foreground = true;
+        resetFrameClock();
         if (engineReady && !disposed) {
-            runtime.resume().whenComplete((json, error) -> {
-                if (error == null) acceptFrame(json);
-                else Log.w(TAG, "Unable to resume Chromium Runner", error);
-                mainHandler.post(() -> {
-                    requestNextFrame();
-                    invalidate();
-                });
-            });
+            runtime.setDarkMode(isSystemNightMode())
+                    .thenCompose(ignored -> runtime.resume())
+                    .whenComplete((json, error) -> {
+                        if (error == null) acceptFrame(json);
+                        else Log.w(TAG, "Unable to resume Chromium Runner", error);
+                        mainHandler.post(() -> {
+                            requestNextFrame();
+                            invalidate();
+                        });
+                    });
         } else {
             startEngineWhenMeasured();
         }
@@ -633,6 +701,7 @@ public final class ChromiumV8GameView extends View
 
     public void onHostPause() {
         foreground = false;
+        resetFrameClock();
         removeFrameCallback();
         if (engineReady && !disposed) {
             runtime.pause().whenComplete((json, error) -> {
