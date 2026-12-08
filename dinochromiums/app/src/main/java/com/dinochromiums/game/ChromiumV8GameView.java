@@ -173,7 +173,7 @@ public final class ChromiumV8GameView extends View
     private boolean foreground = true;
     private boolean nativeGameStarted;
     private boolean settingsOpen;
-    private int themeMode;
+    private volatile int themeMode;
     private int pressedControl = CONTROL_NONE;
     private boolean forwardedGameTouch;
     // Fixed 60 Hz simulation clock. Choreographer may run at 90/120 Hz;
@@ -796,10 +796,13 @@ public final class ChromiumV8GameView extends View
                     else Log.w(TAG, "Unable to pause/resume while settings are open", error);
                     mainHandler.post(() -> {
                         resetFrameClock();
-                        requestNextFrame();
+                        if (!settingsOpen) requestNextFrame();
                         invalidate();
                     });
                 });
+            } else if (!settingsOpen) {
+                resetFrameClock();
+                requestNextFrame();
             }
             invalidate();
             return;
@@ -813,6 +816,8 @@ public final class ChromiumV8GameView extends View
             // intro animation and horizon start sequence.
             sendInput("touchstart", 0);
             sendInput("touchend", 0);
+            resetFrameClock();
+            requestNextFrame();
             return;
         }
 
