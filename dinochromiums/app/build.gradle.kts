@@ -45,6 +45,12 @@ android {
     }
 
     packaging {
+        // Compress the embedded V8 shared library inside the APK. Android
+        // extracts it at install time, so V8 remains bundled and runnable
+        // while the APK download itself is much smaller.
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
