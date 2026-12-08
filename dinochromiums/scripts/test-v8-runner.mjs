@@ -39,52 +39,42 @@ if (dayFrame.darkMode) {
   throw new Error("Android day mode did not restore the light scene");
 }
 
-const firstStart = JSON.parse(globalThis.DinoNative.input("start", 13));
-if (firstStart.error) {
-  throw new Error("First-run Chromium Enter activation failed:\n" + firstStart.error);
+const firstStartFrame = JSON.parse(globalThis.DinoNative.startFirstGame());
+if (firstStartFrame.error) {
+  throw new Error("Native first-game activation failed:\n" + firstStartFrame.error);
 }
-const touchDown = JSON.parse(globalThis.DinoNative.input("touchstart", 0));
-if (touchDown.error) {
-  throw new Error("Touch start failed:\n" + touchDown.error);
+let lastFrame = firstStartFrame;
+const firstRunState = globalThis.DinoNative.__testGameState();
+if (!firstRunState.containerDetected) {
+  throw new Error("Native host did not identify Chromium's .runner-container");
 }
-const touchUp = JSON.parse(globalThis.DinoNative.input("touchend", 0));
-if (touchUp.error) {
-  throw new Error("Touch end failed:\n" + touchUp.error);
+if (!firstRunState.activated || !firstRunState.playing ||
+    firstRunState.playingIntro || firstRunState.jumpCount !== 1) {
+  throw new Error("The first attempt did not enter Chromium's active/jump state: "
+    + JSON.stringify(firstRunState));
 }
 
-let lastFrame = touchUp;
-const stateBeforeIntro = globalThis.DinoNative.__testGameState();
-if (!stateBeforeIntro.containerDetected) {
-  throw new Error("Native host did not identify Chromium's .runner-container for the 400 ms intro");
-}
-const initialHorizonX = stateBeforeIntro.horizonX
-  ? stateBeforeIntro.horizonX[0] : null;
-let sawOriginalIntro = false;
-let horizonMovedAfterIntro = false;
-
-for (let timestamp = 16; timestamp <= 1600; timestamp += 16) {
+const firstHorizonStart = firstRunState.horizonX
+  ? firstRunState.horizonX[0] : null;
+let firstRunMoved = false;
+const firstRunTime = firstRunState.now;
+for (let timestamp = firstRunTime + 16;
+     timestamp <= firstRunTime + 1200; timestamp += 16) {
   lastFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (lastFrame.error) {
-    throw new Error("Runner animation frame failed:\n" + lastFrame.error);
+    throw new Error("First-run animation frame failed:\n" + lastFrame.error);
   }
   const current = globalThis.DinoNative.__testGameState();
-  if (current.playingIntro) sawOriginalIntro = true;
-  if (timestamp > 1100 && !current.playingIntro &&
-      initialHorizonX !== null && current.horizonX &&
-      current.horizonX[0] !== initialHorizonX) {
-    horizonMovedAfterIntro = true;
+  if (current.playingIntro) {
+    throw new Error("The first native attempt re-entered the browser-only intro");
+  }
+  if (firstHorizonStart !== null && current.horizonX &&
+      current.horizonX[0] !== firstHorizonStart) {
+    firstRunMoved = true;
   }
 }
-const stateAfterIntro = globalThis.DinoNative.__testGameState();
-if (!sawOriginalIntro) {
-  throw new Error("The first Play/Enter activation did not enter Chromium's original intro sequence");
-}
-if (stateAfterIntro.playingIntro) {
-  throw new Error("Chromium's 400 ms intro never completed: "
-    + JSON.stringify(stateAfterIntro));
-}
-if (!horizonMovedAfterIntro) {
-  throw new Error("The ground/horizon did not start moving after the first-jump intro");
+if (!firstRunMoved) {
+  throw new Error("The ground/horizon did not move during the very first attempt");
 }
 
 // Exercise the actual upstream Game Over/restart handlers, not a local
@@ -180,10 +170,32 @@ if (stateAfterRestart.crashed || !stateAfterRestart.playing) {
     + JSON.stringify(stateAfterRestart)
   );
 }
+if (stateAfterRestart.playingIntro) {
+  throw new Error("The replay attempt unexpectedly entered the browser-only intro");
+}
+const retryHorizonStart = stateAfterRestart.horizonX
+  ? stateAfterRestart.horizonX[0] : null;
+let retryMoved = false;
+const retryTime = stateAfterRestart.now;
+for (let timestamp = retryTime + 16;
+     timestamp <= retryTime + 1200; timestamp += 16) {
+  lastFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
+  if (lastFrame.error) {
+    throw new Error("Replay animation frame failed:\n" + lastFrame.error);
+  }
+  const current = globalThis.DinoNative.__testGameState();
+  if (retryHorizonStart !== null && current.horizonX &&
+      current.horizonX[0] !== retryHorizonStart) {
+    retryMoved = true;
+  }
+}
+if (!retryMoved) {
+  throw new Error("The ground/horizon did not move during the replay attempt");
+}
 
 console.log(
-  "Standalone V8 smoke test passed: native intro timing and moving horizon, "
-  + "Android day/night sync, original Runner, touch, Chromium Game Over "
-  + "logo-to-replay animation, Enter-key restart, and animation frames. Canvas commands: "
+  "Standalone V8 regression test passed: first attempt and replay both move "
+  + "the Chromium horizon, first jump, Game Over animation, accidental-input "
+  + "lockout, explicit replay and Android day/night. Canvas commands: "
   + (lastFrame.ops ? lastFrame.ops.length : 0)
 );

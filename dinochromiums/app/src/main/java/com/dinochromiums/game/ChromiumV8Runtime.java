@@ -99,6 +99,13 @@ public final class ChromiumV8Runtime implements AutoCloseable {
         });
     }
 
+    /** Start the first native game using the same active state as a replay. */
+    public CompletableFuture<String> startFirstGame() {
+        return simpleCall(
+                "DinoNative.startFirstGame();",
+                "dino-native-first-game.js");
+    }
+
     /** Pause the original Runner when Android leaves the foreground. */
     public CompletableFuture<String> pause() {
         return simpleCall("DinoNative.pause();", "dino-native-pause.js");

@@ -487,6 +487,37 @@
         return takeFrame();
       }
     },
+    startFirstGame: function () {
+      try {
+        if (!state.runner || !state.runner.tRex ||
+            typeof state.runner.startGame !== 'function') {
+          throw new Error('Original Chromium Runner is not ready for its first game');
+        }
+
+        if (!state.runner.activated) {
+          // Native Canvas is full width immediately; there is no browser CSS
+          // intro animation to wait for. Enter Chromium's normal active state
+          // used once the intro ends, so the first run moves just like a replay.
+          state.runner.activated = true;
+          state.runner.playingIntro = false;
+          state.runner.tRex.playingIntro = false;
+          state.introDeadline = 0;
+          state.runner.startGame();
+        }
+
+        state.now += 1;
+        state.runner.handleEvent(new FakeEvent('touchstart', {
+          target: state.container || state.gameCanvas
+        }));
+        state.now += 1;
+        state.runner.handleEvent(new FakeEvent('touchend', {
+          target: state.container || state.gameCanvas
+        }));
+      } catch (error) {
+        state.lastError = String(error && error.stack || error);
+      }
+      return takeFrame();
+    },
     frame: function (timestamp) {
       try {
         state.now = Number(timestamp) || (state.now + 16.6667);
@@ -518,14 +549,11 @@
         // restart action only after the user presses Chromium's replay button.
         if (state.runner.crashed && type !== 'restart') return takeFrame();
         if (!state.runner.crashed && type === 'restart') return takeFrame();
-        if (type === 'start' && (state.runner.crashed || state.runner.activated)) {
-          return takeFrame();
-        }
         state.now += 1;
         var event;
-        if (type === 'restart' || type === 'start') {
-          // Use Chromium's own Enter-key activation path for the first run and
-          // for retries. This guarantees the same intro/horizon startup logic.
+        if (type === 'restart') {
+          // Android taps use Chromium's own supported restart key path. This
+          // avoids relying on browser hit-testing for a synthetic pointer-up.
           event = new FakeKeyboardEvent('keyup', {
             keyCode: 13, target: state.gameCanvas || state.container
           });
@@ -606,6 +634,8 @@
           ? state.runner.gameOverPanel.currentFrame : null,
         activated: !!(state.runner && state.runner.activated),
         playingIntro: !!(state.runner && state.runner.playingIntro),
+        jumpCount: state.runner && state.runner.tRex
+          ? state.runner.tRex.jumpCount : 0,
         containerDetected: !!(state.runner && state.container
           && state.container === state.runner.containerEl),
         introDeadline: state.introDeadline,

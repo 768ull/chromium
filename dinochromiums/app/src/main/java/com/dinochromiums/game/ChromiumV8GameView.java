@@ -812,11 +812,23 @@ public final class ChromiumV8GameView extends View
             nativeGameStarted = true;
             settingsOpen = false;
             invalidate();
-            // Start through the same original Chromium Enter-key path used
-            // by the retry button, instead of synthesizing an early touch.
-            sendInput("start", 13);
-            resetFrameClock();
-            requestNextFrame();
+            // Native Canvas is already full width. Start Chromium in the same
+            // active state used after a replay, then perform the first jump
+            // through the original touch handlers (without the browser-only intro).
+            runtime.startFirstGame().whenComplete((json, error) -> {
+                if (error != null) {
+                    runtimeError = "Falha ao iniciar a primeira partida: "
+                            + rootMessage(error);
+                    Log.e(TAG, runtimeError, error);
+                } else {
+                    acceptFrame(json);
+                }
+                mainHandler.post(() -> {
+                    resetFrameClock();
+                    requestNextFrame();
+                    invalidate();
+                });
+            });
             return;
         }
 
