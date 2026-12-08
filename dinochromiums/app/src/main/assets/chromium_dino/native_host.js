@@ -595,6 +595,10 @@
         containerDetected: !!(state.runner && state.container
           && state.container === state.runner.containerEl),
         introDeadline: state.introDeadline,
+        containerAnimation: state.container
+          ? state.container.style.webkitAnimation : null,
+        containerHasAnimationEndListener: !!(state.container
+          && (listenersFor(state.container).webkitAnimationEnd || []).length),
         horizonX: state.runner && state.runner.horizon
           && state.runner.horizon.horizonLines[0]
           ? state.runner.horizon.horizonLines[0].xPos.slice() : null,
