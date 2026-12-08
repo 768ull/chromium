@@ -142,7 +142,12 @@ public final class ChromiumV8GameView extends View
         setFocusable(true);
         setFocusableInTouchMode(true);
         setClickable(true);
-        setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        // This view reads Bitmaps that a renderer worker updates. A hardware
+        // layer can keep sampling a mutable Bitmap after onDraw returns,
+        // racing the next Canvas writes and causing tearing/flicker.
+        // Software composition copies the Bitmap synchronously while the
+        // surface lock is held, then composites the completed snapshot.
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
 
         preferences = context.getApplicationContext().getSharedPreferences(
                 PREFS, Context.MODE_PRIVATE);
@@ -397,7 +402,13 @@ public final class ChromiumV8GameView extends View
         // the UI thread caused missed vsyncs and visible obstacle judder.
         // All frames are now consumed in order on this dedicated renderer.
         try {
-            renderExecutor.execute(() -> applyFrame(json));
+            renderExecutor.execute(() -> {
+                try {
+                    applyFrame(json);
+                } finally {
+                    mainHandler.post(this::postInvalidateOnAnimation);
+                }
+            });
         } catch (RuntimeException rejected) {
             if (!disposed) Log.w(TAG, "Renderer rejected a frame", rejected);
         }
@@ -446,12 +457,10 @@ public final class ChromiumV8GameView extends View
                     vibrate(vibrations.optInt(i, 0));
                 }
             }
-            postInvalidateOnAnimation();
         } catch (Exception parseError) {
             runtimeError = "Resposta inválida do motor Chromium: "
                     + rootMessage(parseError);
             Log.e(TAG, runtimeError, parseError);
-            postInvalidateOnAnimation();
         }
     }
 
@@ -1021,7 +1030,6 @@ public final class ChromiumV8GameView extends View
                 Log.e(TAG, "Unable to send game input", error);
             } else {
                 acceptFrame(json);
-                mainHandler.post(this::postInvalidateOnAnimation);
             }
         });
     }
@@ -1033,7 +1041,6 @@ public final class ChromiumV8GameView extends View
                 Log.w(TAG, "Unable to synchronize Android day/night appearance", error);
             } else {
                 acceptFrame(json);
-                mainHandler.post(this::postInvalidateOnAnimation);
             }
         });
     }
