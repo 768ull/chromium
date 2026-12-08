@@ -1,0 +1,550 @@
+package com.dinochromiums.game;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Vibrator;
+import android.util.AttributeSet;
+import android.util.Log;
+import android.view.Choreographer;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayDeque;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Native Android presentation/input layer for Chromium's original T-Rex Runner.
+ *
+ * The original TypeScript game runs inside standalone V8. Its Canvas 2D calls
+ * are recorded by native_host.js and replayed here through Android Canvas.
+ * Android does not reimplement game physics, obstacle generation or collision.
+ */
+public final class ChromiumV8GameView extends View
+        implements Choreographer.FrameCallback {
+    private static final String TAG = "DinoChromiumNative";
+    private static final String PREFS = "dinochromiums.native.v8";
+    private static final String HIGH_SCORE_KEY = "highScore";
+    private static final float GAME_HEIGHT = 150f;
+    private static final float SCORE_WIDTH = 260f;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Choreographer choreographer = Choreographer.getInstance();
+    private final ChromiumV8Runtime runtime;
+    private final SharedPreferences preferences;
+    private final SoundPool soundPool;
+    private final int pressSound;
+    private final int hitSound;
+    private final int scoreSound;
+    private final Vibrator vibrator;
+    private final Bitmap spriteSheet;
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint invertedBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final ColorMatrixColorFilter invertFilter;
+
+    private volatile JSONArray frameOperations;
+    private volatile int mainCanvasId = 1;
+    private volatile int scoreCanvasId = 2;
+    private volatile int logicalWidth = 600;
+    private volatile int logicalHeight = 150;
+    private volatile boolean inverted;
+    private volatile String runtimeError = "";
+    private volatile boolean frameInFlight;
+    private volatile boolean engineReady;
+    private volatile boolean disposed;
+    private boolean attached;
+    private boolean initializationStarted;
+    private boolean frameScheduled;
+    private boolean foreground = true;
+    private long engineStartNanos;
+    private int highScore;
+
+    public ChromiumV8GameView(Context context) {
+        this(context, null);
+    }
+
+    public ChromiumV8GameView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setClickable(true);
+        setLayerType(View.LAYER_TYPE_HARDWARE, null);
+
+        preferences = context.getApplicationContext().getSharedPreferences(
+                PREFS, Context.MODE_PRIVATE);
+        highScore = Math.max(0, preferences.getInt(HIGH_SCORE_KEY, 0));
+        runtime = new ChromiumV8Runtime(context);
+
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        soundPool = new SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(audioAttributes)
+                .build();
+        pressSound = soundPool.load(context, R.raw.dino_press, 1);
+        hitSound = soundPool.load(context, R.raw.dino_hit, 1);
+        scoreSound = soundPool.load(context, R.raw.dino_score, 1);
+        vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inScaled = false;
+        spriteSheet = BitmapFactory.decodeResource(
+                getResources(), R.raw.dino_sprite_2x, options);
+        if (spriteSheet == null) {
+            runtimeError = "A folha de sprites original do Chromium não foi encontrada.";
+        }
+
+        float[] inverse = {
+                -1, 0, 0, 0, 255,
+                0, -1, 0, 0, 255,
+                0, 0, -1, 0, 255,
+                0, 0, 0, 1, 0
+        };
+        invertFilter = new ColorMatrixColorFilter(new ColorMatrix(inverse));
+        bitmapPaint.setFilterBitmap(false);
+        bitmapPaint.setAntiAlias(false);
+        invertedBitmapPaint.setFilterBitmap(false);
+        invertedBitmapPaint.setAntiAlias(false);
+        textPaint.setColor(Color.DKGRAY);
+        textPaint.setTextSize(16f);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attached = true;
+        startEngineWhenMeasured();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        attached = false;
+        removeFrameCallback();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width > 0 && height > 0) {
+            logicalWidth = Math.max(240, Math.round(width / getResources()
+                    .getDisplayMetrics().density));
+            logicalHeight = Math.max(150, Math.round(height / getResources()
+                    .getDisplayMetrics().density));
+            if (initializationStarted && engineReady
+                    && (width != oldWidth || height != oldHeight)) {
+                runtime.resize(logicalWidth, logicalHeight)
+                        .whenComplete((json, error) -> {
+                            if (error != null) {
+                                Log.w(TAG, "Runner viewport update failed", error);
+                            } else {
+                                acceptFrame(json);
+                            }
+                        });
+            }
+        }
+        startEngineWhenMeasured();
+    }
+
+    private void startEngineWhenMeasured() {
+        if (!attached || initializationStarted || getWidth() <= 0 || getHeight() <= 0
+                || disposed) {
+            return;
+        }
+        initializationStarted = true;
+        logicalWidth = Math.max(240, Math.round(getWidth()
+                / getResources().getDisplayMetrics().density));
+        logicalHeight = Math.max(150, Math.round(getHeight()
+                / getResources().getDisplayMetrics().density));
+        engineStartNanos = System.nanoTime();
+        runtime.initialize(logicalWidth, logicalHeight, highScore)
+                .whenComplete((json, error) -> mainHandler.post(() -> {
+                    if (disposed) return;
+                    if (error != null) {
+                        runtimeError = "Falha ao inicializar o motor V8: "
+                                + rootMessage(error);
+                        Log.e(TAG, runtimeError, error);
+                    } else {
+                        engineReady = true;
+                        acceptFrame(json);
+                        requestNextFrame();
+                    }
+                    invalidate();
+                }));
+    }
+
+    private static String rootMessage(Throwable error) {
+        Throwable root = error;
+        while (root.getCause() != null) root = root.getCause();
+        return root.getMessage() == null ? root.getClass().getSimpleName()
+                : root.getMessage();
+    }
+
+    private void requestNextFrame() {
+        if (attached && foreground && engineReady && !frameScheduled && !disposed) {
+            frameScheduled = true;
+            choreographer.postFrameCallback(this);
+        }
+    }
+
+    private void removeFrameCallback() {
+        if (frameScheduled) {
+            choreographer.removeFrameCallback(this);
+            frameScheduled = false;
+        }
+    }
+
+    @Override
+    public void doFrame(long frameTimeNanos) {
+        frameScheduled = false;
+        if (!attached || !foreground || !engineReady || disposed) return;
+        if (!frameInFlight) {
+            frameInFlight = true;
+            double elapsedMillis = Math.max(
+                    0d, (frameTimeNanos - engineStartNanos) / 1_000_000d);
+            runtime.frame(elapsedMillis).whenComplete((json, error) -> {
+                frameInFlight = false;
+                if (error != null) {
+                    runtimeError = "Falha no motor Chromium: " + rootMessage(error);
+                    Log.e(TAG, runtimeError, error);
+                    mainHandler.post(this::invalidate);
+                } else {
+                    acceptFrame(json);
+                    mainHandler.post(this::postInvalidateOnAnimation);
+                }
+            });
+        }
+        requestNextFrame();
+    }
+
+    private void acceptFrame(String json) {
+        if (json == null || json.isEmpty()) return;
+        try {
+            JSONObject payload = new JSONObject(json);
+            String error = payload.optString("error", "");
+            if (!error.isEmpty()) {
+                runtimeError = error;
+                Log.e(TAG, "V8 host error: " + error);
+            }
+
+            int newHighScore = payload.optInt("highScore", highScore);
+            if (newHighScore > highScore) {
+                highScore = newHighScore;
+                preferences.edit().putInt(HIGH_SCORE_KEY, highScore).apply();
+            }
+
+            JSONArray operations = payload.optJSONArray("ops");
+            // Runner may stop scheduling frames while idle or after game-over.
+            // Keep the last complete Canvas image until the next real draw.
+            if (operations != null && operations.length() > 0) {
+                frameOperations = operations;
+            }
+
+            mainCanvasId = payload.optInt("mainCanvasId", mainCanvasId);
+            scoreCanvasId = payload.optInt("scoreCanvasId", scoreCanvasId);
+            inverted = payload.optBoolean("inverted", inverted);
+
+            JSONArray sounds = payload.optJSONArray("sounds");
+            if (sounds != null) {
+                for (int i = 0; i < sounds.length(); i++) {
+                    playSound(sounds.optString(i, ""));
+                }
+            }
+            JSONArray vibrations = payload.optJSONArray("vibrations");
+            if (vibrations != null && vibrator != null && vibrator.hasVibrator()) {
+                for (int i = 0; i < vibrations.length(); i++) {
+                    vibrate(vibrations.optInt(i, 0));
+                }
+            }
+        } catch (Exception parseError) {
+            runtimeError = "Resposta inválida do motor Chromium: "
+                    + rootMessage(parseError);
+            Log.e(TAG, runtimeError, parseError);
+        }
+    }
+
+    private void playSound(String soundId) {
+        int sample = 0;
+        if (soundId.contains("press")) sample = pressSound;
+        else if (soundId.contains("hit")) sample = hitSound;
+        else if (soundId.contains("score")) sample = scoreSound;
+        if (sample != 0) soundPool.play(sample, 1f, 1f, 1, 0, 1f);
+    }
+
+    private void vibrate(int durationMillis) {
+        if (vibrator == null || durationMillis <= 0) return;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(
+                        Math.min(durationMillis, 500), 90));
+            } else {
+                vibrator.vibrate(Math.min(durationMillis, 500));
+            }
+        } catch (SecurityException ignored) {
+            // Vibration is optional; gameplay remains available without it.
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        int background = inverted ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
+        canvas.drawColor(background);
+
+        if (spriteSheet != null && frameOperations != null) {
+            float density = getResources().getDisplayMetrics().density;
+            float gameX = Math.max(0f, (getWidth() - logicalWidth * density) / 2f);
+            float gameY = Math.max(0f, (getHeight() - GAME_HEIGHT * density) / 2f);
+
+            drawSurface(canvas, frameOperations, mainCanvasId,
+                    gameX, gameY, density);
+
+            float scoreX = gameX + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
+            drawSurface(canvas, frameOperations, scoreCanvasId,
+                    scoreX, gameY, density);
+        }
+
+        if (!runtimeError.isEmpty() && frameOperations == null) {
+            textPaint.setColor(inverted ? Color.WHITE : Color.DKGRAY);
+            canvas.drawText("Dinochromiums", 18f, getHeight() / 2f - 12f, textPaint);
+            textPaint.setTextSize(12f);
+            canvas.drawText(runtimeError, 18f, getHeight() / 2f + 12f, textPaint);
+        }
+    }
+
+    private void drawSurface(Canvas target, JSONArray operations, int canvasId,
+                             float left, float top, float density) {
+        target.save();
+        target.translate(left, top);
+        target.scale(density, density);
+
+        float alpha = 1f;
+        ArrayDeque<Float> alphaStack = new ArrayDeque<>();
+        Rect source = new Rect();
+        RectF destination = new RectF();
+
+        for (int i = 0; i < operations.length(); i++) {
+            JSONArray operation = operations.optJSONArray(i);
+            if (operation == null || operation.length() < 2
+                    || operation.optInt(0, -1) != canvasId) {
+                continue;
+            }
+            String name = operation.optString(1, "");
+            switch (name) {
+                case "save":
+                    target.save();
+                    alphaStack.push(alpha);
+                    break;
+                case "restore":
+                    target.restore();
+                    if (!alphaStack.isEmpty()) alpha = alphaStack.pop();
+                    break;
+                case "translate":
+                    target.translate((float) operation.optDouble(2, 0),
+                            (float) operation.optDouble(3, 0));
+                    break;
+                case "scale":
+                    target.scale((float) operation.optDouble(2, 1),
+                            (float) operation.optDouble(3, 1));
+                    break;
+                case "alpha":
+                    alpha = (float) Math.max(0, Math.min(1,
+                            operation.optDouble(2, 1)));
+                    break;
+                case "drawImage":
+                    drawSprite(target, operation, source, destination, alpha);
+                    break;
+                case "fillRect":
+                    drawFillRect(target, operation, alpha);
+                    break;
+                case "strokeRect":
+                    drawStrokeRect(target, operation, alpha);
+                    break;
+                case "clearRect":
+                    // The native frame is cleared before replay. This also
+                    // makes per-frame Canvas clears naturally deterministic.
+                    break;
+                default:
+                    break;
+            }
+        }
+        target.restore();
+    }
+
+    private void drawSprite(Canvas canvas, JSONArray op, Rect src,
+                            RectF dst, float currentAlpha) {
+        if (op.length() < 13 || !"sprite2x".equals(op.optString(2, ""))) return;
+        int sx = (int) Math.round(op.optDouble(3, 0));
+        int sy = (int) Math.round(op.optDouble(4, 0));
+        int sw = (int) Math.round(op.optDouble(5, 0));
+        int sh = (int) Math.round(op.optDouble(6, 0));
+        float dx = (float) op.optDouble(7, 0);
+        float dy = (float) op.optDouble(8, 0);
+        float dw = (float) op.optDouble(9, 0);
+        float dh = (float) op.optDouble(10, 0);
+        float recordedAlpha = (float) op.optDouble(12, currentAlpha);
+        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+
+        sx = Math.max(0, Math.min(spriteSheet.getWidth() - 1, sx));
+        sy = Math.max(0, Math.min(spriteSheet.getHeight() - 1, sy));
+        sw = Math.max(1, Math.min(spriteSheet.getWidth() - sx, sw));
+        sh = Math.max(1, Math.min(spriteSheet.getHeight() - sy, sh));
+        src.set(sx, sy, sx + sw, sy + sh);
+        dst.set(dx, dy, dx + dw, dy + dh);
+
+        Paint paint = inverted ? invertedBitmapPaint : bitmapPaint;
+        paint.setAlpha((int) (255f * Math.max(0f,
+                Math.min(1f, currentAlpha * recordedAlpha))));
+        paint.setColorFilter(inverted ? invertFilter : null);
+        canvas.drawBitmap(spriteSheet, src, dst, paint);
+    }
+
+    private void drawFillRect(Canvas canvas, JSONArray op, float alpha) {
+        if (op.length() < 7) return;
+        Paint paint = new Paint();
+        paint.setColor(parseColor(op.optString(6, "#f7f7f7")));
+        paint.setAlpha((int) (Color.alpha(paint.getColor()) * alpha));
+        canvas.drawRect((float) op.optDouble(2, 0),
+                (float) op.optDouble(3, 0),
+                (float) (op.optDouble(2, 0) + op.optDouble(4, 0)),
+                (float) (op.optDouble(3, 0) + op.optDouble(5, 0)), paint);
+    }
+
+    private void drawStrokeRect(Canvas canvas, JSONArray op, float alpha) {
+        if (op.length() < 8) return;
+        Paint paint = new Paint();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth((float) op.optDouble(7, 1));
+        paint.setColor(parseColor(op.optString(6, "#000000")));
+        paint.setAlpha((int) (Color.alpha(paint.getColor()) * alpha));
+        canvas.drawRect((float) op.optDouble(2, 0),
+                (float) op.optDouble(3, 0),
+                (float) (op.optDouble(2, 0) + op.optDouble(4, 0)),
+                (float) (op.optDouble(3, 0) + op.optDouble(5, 0)), paint);
+    }
+
+    private static int parseColor(String value) {
+        try {
+            return Color.parseColor(value);
+        } catch (IllegalArgumentException ignored) {
+            return Color.BLACK;
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!engineReady || disposed) return true;
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            sendInput("touchstart", 0);
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            sendInput("touchend", 0);
+            return true;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        int chromiumCode = mapKeyCode(keyCode);
+        if (chromiumCode != 0) {
+            sendInput("keydown", chromiumCode);
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        int chromiumCode = mapKeyCode(keyCode);
+        if (chromiumCode != 0) {
+            sendInput("keyup", chromiumCode);
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    private static int mapKeyCode(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_SPACE:
+                return 32;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                return 40;
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                return 13;
+            default:
+                return 0;
+        }
+    }
+
+    private void sendInput(String type, int keyCode) {
+        runtime.input(type, keyCode).whenComplete((json, error) -> {
+            if (error != null) {
+                Log.e(TAG, "Unable to send game input", error);
+            } else {
+                acceptFrame(json);
+                mainHandler.post(this::postInvalidateOnAnimation);
+            }
+        });
+    }
+
+    public void onHostResume() {
+        foreground = true;
+        if (engineReady && !disposed) {
+            runtime.resume().whenComplete((json, error) -> {
+                if (error == null) acceptFrame(json);
+                else Log.w(TAG, "Unable to resume Chromium Runner", error);
+                mainHandler.post(() -> {
+                    requestNextFrame();
+                    invalidate();
+                });
+            });
+        } else {
+            startEngineWhenMeasured();
+        }
+        requestNextFrame();
+    }
+
+    public void onHostPause() {
+        foreground = false;
+        removeFrameCallback();
+        if (engineReady && !disposed) {
+            runtime.pause().whenComplete((json, error) -> {
+                if (error == null) acceptFrame(json);
+            });
+        }
+        soundPool.autoPause();
+        preferences.edit().putInt(HIGH_SCORE_KEY, highScore).apply();
+    }
+
+    public void dispose() {
+        if (disposed) return;
+        disposed = true;
+        removeFrameCallback();
+        runtime.close();
+        soundPool.release();
+    }
+}
