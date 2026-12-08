@@ -397,9 +397,7 @@
           throw new Error('Chromium Runner bundle is not loaded');
         }
         state.runner = global.ChromiumDino.Runner.initializeInstance('#main-content');
-        state.mainCanvasId = state.nextCanvas - 1;
-        // The score overlay is the most recently created canvas, when present.
-        state.scoreCanvasId = state.nextCanvas - 1;
+        // Canvas IDs are captured when the two original Runner canvases are created.
         if (typeof windowObject.initializeEasterEggHighScore === 'function') {
           windowObject.initializeEasterEggHighScore(state.highScore);
         }
