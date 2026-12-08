@@ -19,6 +19,10 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+        // The native simulation follows Chromium's original 60 Hz game cadence.
+        WindowManager.LayoutParams windowAttributes = getWindow().getAttributes();
+        windowAttributes.preferredRefreshRate = 60f;
+        getWindow().setAttributes(windowAttributes);
         applyImmersiveMode();
 
         gameView = new NativeDinoGameView(this);
