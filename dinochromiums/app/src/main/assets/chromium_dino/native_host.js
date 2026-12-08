@@ -19,6 +19,7 @@
     highScore: 0,
     inverted: false,
     runner: null,
+    gameCanvas: null,
     mainCanvasId: 0,
     scoreCanvasId: 0,
     container: null,
@@ -445,6 +446,10 @@
         if (type === 'keydown' || type === 'keyup') {
           event = new FakeKeyboardEvent(type, { keyCode: Number(keyCode) || 0,
             target: state.container });
+        } else if (type === 'pointerdown' || type === 'pointerup') {
+          event = new FakePointerEvent(type, {
+            button: 0, pointerType: 'touch', target: state.gameCanvas || state.container
+          });
         } else {
           event = new FakeEvent(type, { target: state.container });
         }
@@ -494,8 +499,12 @@
   document.createElement = function (tag) {
     var element = originalCreateElement(tag);
     if (String(tag).toLowerCase() === 'canvas') {
-      if (!state.mainCanvasId) state.mainCanvasId = element.__nativeCanvasId;
-      else state.scoreCanvasId = element.__nativeCanvasId;
+      if (!state.mainCanvasId) {
+        state.mainCanvasId = element.__nativeCanvasId;
+        state.gameCanvas = element;
+      } else {
+        state.scoreCanvasId = element.__nativeCanvasId;
+      }
     }
     if (String(tag).toLowerCase() === 'div' && !state.container &&
         !element.id) {
