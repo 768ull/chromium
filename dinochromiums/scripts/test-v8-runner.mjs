@@ -31,11 +31,11 @@ if (!Array.isArray(initial.ops) || initial.ops.length === 0) {
 }
 
 const nightFrame = JSON.parse(globalThis.DinoNative.setDarkMode(true));
-if (!nightFrame.inverted) {
+if (!nightFrame.darkMode) {
   throw new Error("Android night mode was not applied to the native scene");
 }
 const dayFrame = JSON.parse(globalThis.DinoNative.setDarkMode(false));
-if (dayFrame.inverted) {
+if (dayFrame.darkMode) {
   throw new Error("Android day mode did not restore the light scene");
 }
 
