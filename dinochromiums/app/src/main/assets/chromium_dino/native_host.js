@@ -15,6 +15,7 @@
     nextCanvas: 1,
     ops: [],
     sounds: [],
+    vibrations: [],
     highScore: 0,
     inverted: false,
     runner: null,
@@ -366,6 +367,7 @@
     var result = {
       ops: state.ops,
       sounds: state.sounds,
+      vibrations: state.vibrations,
       highScore: state.highScore,
       inverted: state.inverted,
       width: state.width,
@@ -376,6 +378,7 @@
     };
     state.ops = [];
     state.sounds = [];
+    state.vibrations = [];
     state.lastError = '';
     return JSON.stringify(result);
   }
@@ -440,6 +443,18 @@
       } catch (error) {
         state.lastError = String(error && error.stack || error);
       }
+      return takeFrame();
+    },
+    pause: function () {
+      document.hidden = true;
+      document.visibilityState = 'hidden';
+      windowObject.dispatchEvent(new FakeEvent('blur'));
+      return takeFrame();
+    },
+    resume: function () {
+      document.hidden = false;
+      document.visibilityState = 'visible';
+      windowObject.dispatchEvent(new FakeEvent('focus'));
       return takeFrame();
     },
     resize: function (width, height) {
