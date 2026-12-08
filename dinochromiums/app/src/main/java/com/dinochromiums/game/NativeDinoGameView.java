@@ -579,7 +579,8 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             frameDuration = MS_PER_FRAME;
         }
         if (dinoAnimTimer >= frameDuration) {
-            dinoAnimTimer -= frameDuration;
+            // Match Chromium Trex.update(): reset the animation timer per frame.
+            dinoAnimTimer = 0f;
             if (dinoState == 1) {
                 dinoFrame = (dinoFrame + 1) % TREX_RUN_FRAMES.length;
             } else if (ducking) {
@@ -725,9 +726,10 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
             obstacle.x -= (float) Math.floor(speed * FPS / 1000f * delta);
             if (obstacle.type.frames > 0) {
                 obstacle.frameTimer += delta;
-                while (obstacle.frameTimer >= obstacle.type.frameRate) {
+                if (obstacle.frameTimer >= obstacle.type.frameRate) {
+                    // Match Chromium Obstacle.update(): advance once and reset.
                     obstacle.frame = (obstacle.frame + 1) % obstacle.type.frames;
-                    obstacle.frameTimer -= obstacle.type.frameRate;
+                    obstacle.frameTimer = 0f;
                 }
             }
         }
