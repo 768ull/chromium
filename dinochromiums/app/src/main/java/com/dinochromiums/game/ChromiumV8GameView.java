@@ -96,6 +96,27 @@ public final class ChromiumV8GameView extends View
     private final Paint uiTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint colorWorldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sandDetailPaint = new Paint();
+    private final LinearGradient colorDayGroundShader = new LinearGradient(
+            0f, 124f, 0f, GAME_HEIGHT,
+            new int[] {Color.rgb(241, 194, 111), Color.rgb(207, 130, 62),
+                    Color.rgb(132, 79, 43)},
+            new float[] {0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
+    private final LinearGradient colorNightGroundShader = new LinearGradient(
+            0f, 124f, 0f, GAME_HEIGHT,
+            new int[] {Color.rgb(93, 75, 67), Color.rgb(65, 54, 55),
+                    Color.rgb(35, 39, 54)},
+            new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+    private static final int[] SAND_MARK_X = {
+            18, 47, 83, 121, 158, 196, 235, 274,
+            315, 354, 392, 431, 470, 511, 552, 591
+    };
+    private static final int[] SAND_MARK_Y = {
+            139, 145, 135, 143, 148, 137, 146, 141,
+            149, 135, 144, 138, 147, 142, 136, 148
+    };
+    private final Rect reusableSpriteSource = new Rect();
+    private final RectF reusableSpriteDestination = new RectF();
+    private final float[] reusableAlphaStack = new float[16];
     private final ColorMatrixColorFilter invertFilter;
     private final PorterDuffColorFilter dinoDayFilter =
             new PorterDuffColorFilter(Color.rgb(20, 66, 42), PorterDuff.Mode.SRC_IN);
@@ -340,7 +361,8 @@ public final class ChromiumV8GameView extends View
     }
 
     private void requestNextFrame() {
-        if (attached && foreground && engineReady && !frameScheduled && !disposed) {
+        if (attached && foreground && engineReady && !frameScheduled
+                && !settingsOpen && !disposed) {
             frameScheduled = true;
             choreographer.postFrameCallback(this);
         }
@@ -356,7 +378,7 @@ public final class ChromiumV8GameView extends View
     @Override
     public void doFrame(long frameTimeNanos) {
         frameScheduled = false;
-        if (!attached || !foreground || !engineReady || disposed) return;
+        if (!attached || !foreground || !engineReady || settingsOpen || disposed) return;
 
         if (lastVsyncNanos == 0L) {
             lastVsyncNanos = frameTimeNanos;
@@ -387,30 +409,48 @@ public final class ChromiumV8GameView extends View
             frameInFlight = true;
             engineElapsedMillis += FRAME_INTERVAL_NANOS / 1_000_000d;
             double frameTimestamp = engineElapsedMillis;
-            runtime.frame(frameTimestamp).whenComplete((json, error) ->
+            runtime.frame(frameTimestamp).whenComplete((json, error) -> {
+                if (error != null) {
                     mainHandler.post(() -> {
                         frameInFlight = false;
                         if (disposed) return;
-                        if (error != null) {
-                            runtimeError = "Falha no motor Chromium: " + rootMessage(error);
-                            Log.e(TAG, runtimeError, error);
-                            invalidate();
-                        } else {
-                            // Render the frame before allowing another V8 tick.
-                            acceptFrame(json);
-                            postInvalidateOnAnimation();
-                        }
-                    }));
+                        runtimeError = "Falha no motor Chromium: " + rootMessage(error);
+                        Log.e(TAG, runtimeError, error);
+                        invalidate();
+                    });
+                } else {
+                    try {
+                        renderExecutor.execute(() -> {
+                            if (!disposed) applyFrame(json);
+                            mainHandler.post(() -> {
+                                frameInFlight = false;
+                                if (!disposed) postInvalidateOnAnimation();
+                            });
+                        });
+                    } catch (RuntimeException rejected) {
+                        mainHandler.post(() -> {
+                            frameInFlight = false;
+                            if (!disposed) {
+                                runtimeError = "O renderizador nativo foi interrompido.";
+                                invalidate();
+                            }
+                        });
+                    }
+                }
+            });
         }
         requestNextFrame();
     }
 
     private void acceptFrame(String json) {
-        if (json == null || json.isEmpty()) return;
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post(() -> applyFrame(json));
-        } else {
-            applyFrame(json);
+        if (json == null || json.isEmpty() || disposed) return;
+        // Parsing the JSON command stream and replaying Canvas operations on
+        // the UI thread caused missed vsyncs and visible obstacle judder.
+        // All frames are now consumed in order on this dedicated renderer.
+        try {
+            renderExecutor.execute(() -> applyFrame(json));
+        } catch (RuntimeException rejected) {
+            if (!disposed) Log.w(TAG, "Renderer rejected a frame", rejected);
         }
     }
 
@@ -590,33 +630,19 @@ public final class ChromiumV8GameView extends View
         canvas.translate(x, y);
         canvas.scale(density, density);
 
-        if (night) {
-            colorWorldPaint.setShader(new LinearGradient(
-                    0f, 124f, 0f, GAME_HEIGHT,
-                    new int[] {Color.rgb(93, 75, 67), Color.rgb(65, 54, 55),
-                            Color.rgb(35, 39, 54)},
-                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        } else {
-            colorWorldPaint.setShader(new LinearGradient(
-                    0f, 124f, 0f, GAME_HEIGHT,
-                    new int[] {Color.rgb(241, 194, 111), Color.rgb(207, 130, 62),
-                            Color.rgb(132, 79, 43)},
-                    new float[] {0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-        }
+        colorWorldPaint.setShader(
+                night ? colorNightGroundShader : colorDayGroundShader);
         canvas.drawRect(0f, 124f, logicalWidth, GAME_HEIGHT, colorWorldPaint);
 
         // Fixed pixel-sized sand grains. Their positions never animate, so
         // they remain stable behind the scrolling original Chromium ground.
-        int[] marksX = {18, 47, 83, 121, 158, 196, 235, 274, 315, 354,
-                392, 431, 470, 511, 552, 591};
-        int[] marksY = {139, 145, 135, 143, 148, 137, 146, 141,
-                149, 135, 144, 138, 147, 142, 136, 148};
         sandDetailPaint.setColor(night
                 ? Color.argb(145, 184, 146, 99) : Color.argb(175, 135, 81, 43));
-        for (int i = 0; i < marksX.length; i++) {
-            float markX = marksX[i] % Math.max(1, logicalWidth);
-            canvas.drawRect(markX, marksY[i], markX + (i % 3 == 0 ? 2f : 1f),
-                    marksY[i] + 1f, sandDetailPaint);
+        for (int i = 0; i < SAND_MARK_X.length; i++) {
+            float markX = SAND_MARK_X[i] % Math.max(1, logicalWidth);
+            canvas.drawRect(markX, SAND_MARK_Y[i],
+                    markX + (i % 3 == 0 ? 2f : 1f),
+                    SAND_MARK_Y[i] + 1f, sandDetailPaint);
         }
         canvas.restore();
     }
@@ -851,9 +877,9 @@ public final class ChromiumV8GameView extends View
         if (target == null) return;
         int baseSaveCount = target.save();
         float alpha = 1f;
-        ArrayDeque<Float> alphaStack = new ArrayDeque<>();
-        Rect source = new Rect();
-        RectF destination = new RectF();
+        int alphaDepth = 0;
+        Rect source = reusableSpriteSource;
+        RectF destination = reusableSpriteDestination;
 
         try {
             for (int i = 0; i < operations.length(); i++) {
@@ -866,12 +892,14 @@ public final class ChromiumV8GameView extends View
                 switch (name) {
                     case "save":
                         target.save();
-                        alphaStack.push(alpha);
+                        if (alphaDepth < reusableAlphaStack.length) {
+                            reusableAlphaStack[alphaDepth++] = alpha;
+                        }
                         break;
                     case "restore":
-                        if (!alphaStack.isEmpty()) {
+                        if (alphaDepth > 0) {
                             target.restore();
-                            alpha = alphaStack.pop();
+                            alpha = reusableAlphaStack[--alphaDepth];
                         }
                         break;
                     case "translate":
@@ -1156,15 +1184,18 @@ public final class ChromiumV8GameView extends View
         removeFrameCallback();
         runtime.close();
         soundPool.release();
-        if (mainSurfaceBitmap != null) {
-            mainSurfaceBitmap.recycle();
-            mainSurfaceBitmap = null;
-            mainSurfaceCanvas = null;
+        synchronized (surfaceLock) {
+            if (mainSurfaceBitmap != null) {
+                mainSurfaceBitmap.recycle();
+                mainSurfaceBitmap = null;
+                mainSurfaceCanvas = null;
+            }
+            if (scoreSurfaceBitmap != null) {
+                scoreSurfaceBitmap.recycle();
+                scoreSurfaceBitmap = null;
+                scoreSurfaceCanvas = null;
+            }
         }
-        if (scoreSurfaceBitmap != null) {
-            scoreSurfaceBitmap.recycle();
-            scoreSurfaceBitmap = null;
-            scoreSurfaceCanvas = null;
-        }
+        renderExecutor.shutdownNow();
     }
 }
