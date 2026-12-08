@@ -39,6 +39,10 @@ if (dayFrame.darkMode) {
   throw new Error("Android day mode did not restore the light scene");
 }
 
+const firstStart = JSON.parse(globalThis.DinoNative.input("start", 13));
+if (firstStart.error) {
+  throw new Error("First-run Chromium Enter activation failed:\n" + firstStart.error);
+}
 const touchDown = JSON.parse(globalThis.DinoNative.input("touchstart", 0));
 if (touchDown.error) {
   throw new Error("Touch start failed:\n" + touchDown.error);
@@ -73,7 +77,7 @@ for (let timestamp = 16; timestamp <= 1600; timestamp += 16) {
 }
 const stateAfterIntro = globalThis.DinoNative.__testGameState();
 if (!sawOriginalIntro) {
-  throw new Error("The first jump did not enter Chromium's original intro sequence");
+  throw new Error("The first Play/Enter activation did not enter Chromium's original intro sequence");
 }
 if (stateAfterIntro.playingIntro) {
   throw new Error("Chromium's 400 ms intro never completed: "

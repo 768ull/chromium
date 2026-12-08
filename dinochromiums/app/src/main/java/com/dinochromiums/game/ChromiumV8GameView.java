@@ -812,10 +812,9 @@ public final class ChromiumV8GameView extends View
             nativeGameStarted = true;
             settingsOpen = false;
             invalidate();
-            // Let the original Chromium Runner perform its first touch/jump,
-            // intro animation and horizon start sequence.
-            sendInput("touchstart", 0);
-            sendInput("touchend", 0);
+            // Start through the same original Chromium Enter-key path used
+            // by the retry button, instead of synthesizing an early touch.
+            sendInput("start", 13);
             resetFrameClock();
             requestNextFrame();
             return;
