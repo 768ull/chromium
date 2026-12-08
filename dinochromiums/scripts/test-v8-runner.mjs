@@ -53,7 +53,7 @@ if (!firstRunState.containerDetected) {
   throw new Error("Native host did not identify Chromium's .runner-container");
 }
 if (!firstRunState.activated || !firstRunState.playing ||
-    firstRunState.playingIntro || firstRunState.jumpCount !== 1) {
+    firstRunState.playingIntro || !firstRunState.jumping) {
   throw new Error("The first attempt did not enter Chromium's active/jump state: "
     + JSON.stringify(firstRunState));
 }

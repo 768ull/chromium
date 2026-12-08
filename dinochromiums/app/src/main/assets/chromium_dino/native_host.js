@@ -643,6 +643,8 @@
         playingIntro: !!(state.runner && state.runner.playingIntro),
         jumpCount: state.runner && state.runner.tRex
           ? state.runner.tRex.jumpCount : 0,
+        jumping: !!(state.runner && state.runner.tRex
+          && state.runner.tRex.jumping),
         pendingRafCount: state.raf.size,
         containerDetected: !!(state.runner && state.container
           && state.container === state.runner.containerEl),
