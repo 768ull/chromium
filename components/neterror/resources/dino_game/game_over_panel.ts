@@ -12,6 +12,10 @@ import type {SpritePosition} from './sprite_position.js';
 import type {Trex} from './trex.js';
 import {getTimeStamp} from './utils.js';
 
+// Keep Chromium's original Game Over sequence in every native build:
+// Chrome logo (frame 0), an 875 ms pause, then seven sprite transitions to
+// the square replay button. These are the same sprite frames/timings used by
+// the earlier native Android APK.
 const RESTART_ANIM_DURATION: number = 875;
 const LOGO_PAUSE_DURATION: number = 875;
 const FLASH_ITERATIONS: number = 5;
@@ -277,6 +281,8 @@ export class GameOverPanel {
     } else if (
         !this.altGameModeActive &&
         this.currentFrame === animConfig.frames.length) {
+      // Stop scheduling frames but leave the last rendered sprite (the
+      // square replay button) on the canvas until the player taps it.
       this.reset();
       return;
     }
