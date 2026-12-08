@@ -538,6 +538,12 @@ public final class ChromiumV8GameView extends View
             throw new IllegalStateException("Não foi possível publicar o quadro do jogo.");
         }
 
+        // Prepare immutable snapshots for HWUI/GPU upload before onDraw()
+        // requests them. CPU continues to update the working Canvas bitmaps;
+        // the hardware-accelerated View composites these prepared frames.
+        nextMain.prepareToDraw();
+        nextScore.prepareToDraw();
+
         int retire = snapshotRetireCursor;
         retiredMainSnapshots[retire] = displayMainSnapshot;
         retiredScoreSnapshots[retire] = displayScoreSnapshot;
