@@ -392,7 +392,7 @@ public final class ChromiumV8GameView extends View
 
     private void drawSprite(Canvas canvas, JSONArray op, Rect src,
                             RectF dst, float currentAlpha) {
-        if (op.length() < 13 || !"sprite2x".equals(op.optString(2, ""))) return;
+        if (op.length() < 12 || !"sprite2x".equals(op.optString(2, ""))) return;
         int sx = (int) Math.round(op.optDouble(3, 0));
         int sy = (int) Math.round(op.optDouble(4, 0));
         int sw = (int) Math.round(op.optDouble(5, 0));
@@ -401,7 +401,7 @@ public final class ChromiumV8GameView extends View
         float dy = (float) op.optDouble(8, 0);
         float dw = (float) op.optDouble(9, 0);
         float dh = (float) op.optDouble(10, 0);
-        float recordedAlpha = (float) op.optDouble(12, currentAlpha);
+        float recordedAlpha = (float) op.optDouble(11, currentAlpha);
         if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
 
         sx = Math.max(0, Math.min(spriteSheet.getWidth() - 1, sx));
@@ -412,8 +412,9 @@ public final class ChromiumV8GameView extends View
         dst.set(dx, dy, dx + dw, dy + dh);
 
         Paint paint = inverted ? invertedBitmapPaint : bitmapPaint;
+        // The recorded draw command already captures Canvas globalAlpha.
         paint.setAlpha((int) (255f * Math.max(0f,
-                Math.min(1f, currentAlpha * recordedAlpha))));
+                Math.min(1f, recordedAlpha))));
         paint.setColorFilter(inverted ? invertFilter : null);
         canvas.drawBitmap(spriteSheet, src, dst, paint);
     }
