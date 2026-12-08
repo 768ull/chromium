@@ -1449,7 +1449,14 @@ export class Runner implements ImageSpriteProvider, GameStateProvider,
   }
 
   private restart() {
-    if (!this.raqId) {
+    // Native RAF delivery is asynchronous. A stale update callback can remain
+    // queued after Game Over; do not let its ID block the user's replay tap.
+    if (this.crashed) {
+      if (this.raqId) {
+        cancelAnimationFrame(this.raqId);
+      }
+      this.raqId = 0;
+      this.updatePending = false;
       assert(this.containerEl);
       assert(this.gameOverPanel);
       assert(this.tRex);
