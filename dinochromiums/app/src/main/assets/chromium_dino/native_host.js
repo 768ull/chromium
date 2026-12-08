@@ -18,6 +18,8 @@
     vibrations: [],
     highScore: 0,
     inverted: false,
+    darkMode: false,
+    darkModeListeners: [],
     runner: null,
     gameCanvas: null,
     mainCanvasId: 0,
@@ -60,10 +62,13 @@
       toggle: function (name, force) {
         name = String(name);
         var enabled = force === undefined ? !values.has(name) : !!force;
-        if (enabled) values.add(name); else values.delete(name);
+        // The native app follows Android's system day/night appearance. A
+        // gameplay reset must not force the view back to daylight at night.
         if (owner === document.documentElement && name === 'inverted') {
+          enabled = enabled || state.darkMode;
           state.inverted = enabled;
         }
+        if (enabled) values.add(name); else values.delete(name);
         return enabled;
       },
       toString: function () { return Array.from(values).join(' '); }
@@ -302,8 +307,31 @@
     removeEventListener: FakeElement.prototype.removeEventListener,
     dispatchEvent: function (event) { return dispatch(this, event); },
     getComputedStyle: function () { return { paddingLeft: '0px' }; },
-    matchMedia: function () {
-      return { matches: false, addListener: function () {}, addEventListener: function () {} };
+    matchMedia: function (query) {
+      var media = String(query || '');
+      var isDarkQuery = media === '(prefers-color-scheme: dark)';
+      function addDarkModeListener(listener) {
+        if (isDarkQuery && typeof listener === 'function' &&
+            state.darkModeListeners.indexOf(listener) < 0) {
+          state.darkModeListeners.push(listener);
+        }
+      }
+      function removeDarkModeListener(listener) {
+        state.darkModeListeners = state.darkModeListeners.filter(
+          function (item) { return item !== listener; });
+      }
+      return {
+        media: media,
+        matches: isDarkQuery ? state.darkMode : false,
+        addListener: addDarkModeListener,
+        removeListener: removeDarkModeListener,
+        addEventListener: function (type, listener) {
+          if (type === 'change') addDarkModeListener(listener);
+        },
+        removeEventListener: function (type, listener) {
+          if (type === 'change') removeDarkModeListener(listener);
+        }
+      };
     },
     errorPageController: {
       trackEasterEgg: function () {},
@@ -394,10 +422,12 @@
   }
 
   var DinoNative = {
-    boot: function (width, height, highScore) {
+    boot: function (width, height, highScore, darkMode) {
       state.width = Math.max(240, Number(width) || 600);
       state.height = 150;
       state.highScore = Math.max(0, Number(highScore) || 0);
+      state.darkMode = !!darkMode;
+      root.classList.toggle('inverted', false);
       outer.offsetWidth = state.width;
       outer.offsetHeight = state.height;
       windowObject.innerWidth = state.width;
@@ -486,6 +516,23 @@
       if (state.runner && typeof state.runner.adjustDimensions === 'function') {
         state.runner.adjustDimensions();
       }
+      return takeFrame();
+    },
+    setDarkMode: function (enabled) {
+      var next = !!enabled;
+      if (state.darkMode === next) return takeFrame();
+      state.darkMode = next;
+      // The root class controls the Android-side color filter as well as
+      // Chromium's own dark-mode media-query state.
+      root.classList.toggle('inverted', false);
+      var event = {
+        matches: next,
+        media: '(prefers-color-scheme: dark)'
+      };
+      state.darkModeListeners.slice().forEach(function (listener) {
+        try { listener.call(windowObject, event); }
+        catch (error) { state.lastError = String(error && error.stack || error); }
+      });
       return takeFrame();
     },
     // CI-only hooks exercise the real Chromium Game Over and restart handlers.
