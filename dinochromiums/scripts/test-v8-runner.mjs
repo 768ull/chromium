@@ -49,11 +49,37 @@ if (touchUp.error) {
 }
 
 let lastFrame = touchUp;
-for (const timestamp of [16, 32, 48, 416, 432, 448, 464]) {
+const stateBeforeIntro = globalThis.DinoNative.__testGameState();
+if (!stateBeforeIntro.containerDetected) {
+  throw new Error("Native host did not identify Chromium's .runner-container for the 400 ms intro");
+}
+const initialHorizonX = stateBeforeIntro.horizonX
+  ? stateBeforeIntro.horizonX[0] : null;
+let sawOriginalIntro = false;
+let horizonMovedAfterIntro = false;
+
+for (let timestamp = 16; timestamp <= 800; timestamp += 16) {
   lastFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (lastFrame.error) {
     throw new Error("Runner animation frame failed:\n" + lastFrame.error);
   }
+  const current = globalThis.DinoNative.__testGameState();
+  if (current.playingIntro) sawOriginalIntro = true;
+  if (timestamp > 480 && !current.playingIntro &&
+      initialHorizonX !== null && current.horizonX &&
+      current.horizonX[0] !== initialHorizonX) {
+    horizonMovedAfterIntro = true;
+  }
+}
+const stateAfterIntro = globalThis.DinoNative.__testGameState();
+if (!sawOriginalIntro) {
+  throw new Error("The first jump did not enter Chromium's original intro sequence");
+}
+if (stateAfterIntro.playingIntro) {
+  throw new Error("Chromium's 400 ms intro never completed");
+}
+if (!horizonMovedAfterIntro) {
+  throw new Error("The ground/horizon did not start moving after the first-jump intro");
 }
 
 // Exercise the actual upstream Game Over/restart handlers, not a local
@@ -140,8 +166,8 @@ if (stateAfterRestart.crashed || !stateAfterRestart.playing) {
 }
 
 console.log(
-  "Standalone V8 smoke test passed: Android day/night sync, original Runner, "
-  + "touch, Chromium Game Over logo-to-replay animation, Enter-key restart, "
-  + "and animation frames. Canvas commands: "
+  "Standalone V8 smoke test passed: native intro timing and moving horizon, "
+  + "Android day/night sync, original Runner, touch, Chromium Game Over "
+  + "logo-to-replay animation, Enter-key restart, and animation frames. Canvas commands: "
   + (lastFrame.ops ? lastFrame.ops.length : 0)
 );
