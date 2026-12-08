@@ -516,10 +516,14 @@
 
   global.document = document;
   global.window = windowObject;
-  global.navigator = windowObject.navigator;
+  Object.defineProperty(global, 'navigator', {
+    value: windowObject.navigator, configurable: true, writable: true
+  });
   global.performance = windowObject.performance;
   global.requestAnimationFrame = requestAnimationFrame;
   global.cancelAnimationFrame = cancelAnimationFrame;
+  windowObject.requestAnimationFrame = requestAnimationFrame;
+  windowObject.cancelAnimationFrame = cancelAnimationFrame;
   global.setInterval = windowObject.setInterval;
   global.clearInterval = windowObject.clearInterval;
   global.setTimeout = windowObject.setTimeout;
