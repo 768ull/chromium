@@ -74,7 +74,9 @@ export class GameOverPanel {
   private altGameModeActive: boolean;
   private frameTimeStamp: number = 0;
   private animTimer: number = 0;
-  private currentFrame: number = 0;
+  // Native builds skip the two Chromium-logo transition frames so the
+  // Game Over action immediately presents the actual replay control.
+  private currentFrame: number = 2;
   private gameOverRafId: number|null = null;
   private flashTimer: number = 0;
   private flashCounter: number = 0;
@@ -219,6 +221,13 @@ export class GameOverPanel {
     }
     const origImageSprite = this.imageSpriteProvider.getOrigImageSprite();
 
+    // The native Canvas adapter preserves individual draw commands between
+    // frames. Clear the previous animation tile first so transparent pixels
+    // from the earlier Chromium-logo frames cannot remain under the replay icon.
+    this.canvasCtx.clearRect(
+        restartTargetX - 1, restartTargetY - 1,
+        dimensions.restartWidth + 2, dimensions.restartHeight + 2);
+
     this.canvasCtx.drawImage(
         origImageSprite, this.restartImgPos.x + framePosX, this.restartImgPos.y,
         restartSourceWidth, restartSourceHeight, restartTargetX, restartTargetY,
@@ -327,7 +336,7 @@ export class GameOverPanel {
     }
     this.animTimer = 0;
     this.frameTimeStamp = 0;
-    this.currentFrame = 0;
+    this.currentFrame = 2;
     this.flashTimer = 0;
     this.flashCounter = 0;
     this.originalText = true;
