@@ -77,6 +77,8 @@ jobs:
           npm --prefix dinochromiums install --no-audit --no-fund
           npm --prefix dinochromiums run build:game
           test -s dinochromiums/app/src/main/assets/chromium_dino/chromium-dino.js
+          node --check dinochromiums/app/src/main/assets/chromium_dino/native_host.js
+          node dinochromiums/scripts/test-v8-runner.mjs
 
       - name: Package original Chromium sprite sheets, sounds and adaptive icon
         run: python3 dinochromiums/scripts/prepare_assets.py
