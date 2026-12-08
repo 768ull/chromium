@@ -250,6 +250,6 @@ jobs:
             Commit: ${{ github.sha }}
             Persistent repository release signing key; V1, V2, V3 verified and V4 sidecar generated.
           files: |
-            Dinochromiums-Native.apk
-            Dinochromiums-Native.apk.idsig
+            Dinochromiums-Native-V8.apk
+            Dinochromiums-Native-V8.apk.idsig
           fail_on_unmatched_files: true
