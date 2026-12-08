@@ -1,40 +1,66 @@
-# Dinochromiums Native V1
+# Dinochromiums Native V8
 
-Dinochromiums Native is a game-only Android application. It reuses Chromium's
-original T-Rex Runner artwork, sound effects, sprite geometry, obstacle
-definitions, collision boxes and movement/jump coefficients, but runs them in
-a native Android game view.
+Dinochromiums is a game-only Android application that runs the **original
+Chromium T-Rex Runner game logic** inside a standalone V8 isolate and renders
+it through Android's native graphics layer.
 
-## Runtime
+The previous native-android-v1 branch remains available as the Java-native
+fallback. This branch replaces that Java simulation with the upstream Runner
+implementation from Chromium.
 
-- Native Android View with hardware-accelerated Canvas drawing.
-- Android Choreographer frame callbacks synchronized to the display's VSYNC.
-- No WebView, Chromium browser process, HTML, CSS, JavaScript, embedded browser
-  or third-party game engine.
-- Landscape orientation, fullscreen immersive mode and Android touch input.
-- Original 1x and 2x Chromium Dino sprite sheets and original sound effects are
-  packaged in Android resources.
-- Best score is stored in Android SharedPreferences.
-- The app remains offline and does not request Internet access.
+## Runtime architecture
 
-## Original source
+- The original Chromium TypeScript modules are bundled from
+  components/neterror/resources/dino_game/ at build time.
+- J2V8 embeds a standalone V8 runtime. The isolate is owned by one dedicated
+  worker thread; there is no WebView or browser process.
+- A small JavaScript host adapter supplies only the DOM, image, Canvas 2D,
+  timer, event and audio interfaces that the original Runner needs.
+- Canvas draw commands are replayed by Android's hardware-accelerated
+  Canvas on a native View.
+- Android touch and keyboard events, display frame timestamps, sound effects,
+  vibration and app foreground/background state are sent to the original
+  Runner.
+- Best score is saved with Android SharedPreferences.
+- Original Chromium sprite sheets and sound effects are packaged in the APK.
+- The app runs offline and does not request Internet access.
 
-The original game source remains in
-components/neterror/resources/dino_game/. The native implementation uses its
-original values for the T-Rex's running/jumping/ducking frames, gravity,
-initial jump velocity, obstacle dimensions, obstacle grouping, minimum gaps,
-collision rectangles, flying obstacle frames and world speed.
+## Source of truth
+
+These original modules remain authoritative for gameplay:
+
+- offline.ts — game lifecycle, frame updates, scoring and collisions.
+- trex.ts — jump physics, running/ducking animation and hitboxes.
+- horizon.ts, horizon_line.ts — ground, clouds and world movement.
+- obstacle.ts — cactus/pterodactyl spawning and movement.
+- night_mode.ts, distance_meter.ts — night cycle and score display.
+
+The Android layer does not recreate obstacle generation, jump acceleration,
+gravity or collision rules in Java.
 
 ## Build
 
+The GitHub Actions workflow checks out the original game TypeScript sources,
+bundles them with esbuild, packages Chromium artwork/audio, builds the Android
+release APK, then aligns and signs it with the repository's existing signing
+Secrets.
+
+Local build commands (run from the repository root):
+
+    npm --prefix dinochromiums install --no-audit --no-fund
+    npm --prefix dinochromiums run build:game
     python3 dinochromiums/scripts/prepare_assets.py
-    gradle -p dinochromiums :app:assembleRelease
+    gradle --no-daemon -p dinochromiums :app:assembleRelease
 
-GitHub Actions runs the same native build, then aligns and signs the release
-APK with the repository's existing signing Secrets. It verifies V1, V2, V3 and
-generates the V4 .idsig sidecar before publishing the release.
+The package identifier remains com.dinochromiums.game. The native release
+uses versionCode values above the former WebView release range. The APK is
+signed with the existing persistent release key so it can update the installed
+app when the same signing key is available.
 
-The package identifier remains com.dinochromiums.game. The native V1 uses a
-higher Android versionCode so it can update the earlier signed app when the
-same release key is used. The existing WebView version remains preserved on
-the main branch.
+## Validation status
+
+The standalone V8 runtime, original Runner bundle pipeline, native Canvas
+adapter, Android input/lifecycle bridge and release workflow are now wired
+together. The next required gate is a successful GitHub Actions build followed
+by install/run testing on an Android device; no claim of tested gameplay is
+made until that check passes.
