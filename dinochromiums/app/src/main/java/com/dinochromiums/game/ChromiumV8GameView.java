@@ -9,6 +9,8 @@ import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.media.AudioAttributes;
@@ -57,9 +59,17 @@ public final class ChromiumV8GameView extends View
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint invertedBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint surfacePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint clearPaint = new Paint();
     private final ColorMatrixColorFilter invertFilter;
 
-    private volatile JSONArray frameOperations;
+    // Chromium emits incremental Canvas commands. Keep each canvas as a
+    // persistent bitmap instead of clearing the whole Android View per frame.
+    private Bitmap mainSurfaceBitmap;
+    private Bitmap scoreSurfaceBitmap;
+    private Canvas mainSurfaceCanvas;
+    private Canvas scoreSurfaceCanvas;
+    private boolean hasRenderedFrame;
     private volatile int mainCanvasId = 1;
     private volatile int scoreCanvasId = 2;
     private volatile int logicalWidth = 600;
@@ -124,6 +134,10 @@ public final class ChromiumV8GameView extends View
         bitmapPaint.setAntiAlias(false);
         invertedBitmapPaint.setFilterBitmap(false);
         invertedBitmapPaint.setAntiAlias(false);
+        surfacePaint.setFilterBitmap(false);
+        surfacePaint.setAntiAlias(false);
+        clearPaint.setStyle(Paint.Style.FILL);
+        clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
         textPaint.setColor(Color.DKGRAY);
         textPaint.setTextSize(16f);
     }
@@ -150,6 +164,7 @@ public final class ChromiumV8GameView extends View
                     .getDisplayMetrics().density));
             logicalHeight = Math.max(150, Math.round(height / getResources()
                     .getDisplayMetrics().density));
+            ensureSurfaceCanvases();
             if (initializationStarted && engineReady
                     && (width != oldWidth || height != oldHeight)) {
                 runtime.resize(logicalWidth, logicalHeight)
@@ -175,6 +190,7 @@ public final class ChromiumV8GameView extends View
                 / getResources().getDisplayMetrics().density));
         logicalHeight = Math.max(150, Math.round(getHeight()
                 / getResources().getDisplayMetrics().density));
+        ensureSurfaceCanvases();
         engineStartNanos = System.nanoTime();
         runtime.initialize(logicalWidth, logicalHeight, highScore)
                 .whenComplete((json, error) -> mainHandler.post(() -> {
@@ -238,6 +254,16 @@ public final class ChromiumV8GameView extends View
 
     private void acceptFrame(String json) {
         if (json == null || json.isEmpty()) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(() -> applyFrame(json));
+        } else {
+            applyFrame(json);
+        }
+    }
+
+    /** Apply V8 output on the UI thread and update the persistent Canvas surfaces. */
+    private void applyFrame(String json) {
+        if (disposed) return;
         try {
             JSONObject payload = new JSONObject(json);
             String error = payload.optString("error", "");
@@ -252,16 +278,15 @@ public final class ChromiumV8GameView extends View
                 preferences.edit().putInt(HIGH_SCORE_KEY, highScore).apply();
             }
 
-            JSONArray operations = payload.optJSONArray("ops");
-            // Runner may stop scheduling frames while idle or after game-over.
-            // Keep the last complete Canvas image until the next real draw.
-            if (operations != null && operations.length() > 0) {
-                frameOperations = operations;
-            }
-
             mainCanvasId = payload.optInt("mainCanvasId", mainCanvasId);
             scoreCanvasId = payload.optInt("scoreCanvasId", scoreCanvasId);
             inverted = payload.optBoolean("inverted", inverted);
+
+            JSONArray operations = payload.optJSONArray("ops");
+            if (operations != null && operations.length() > 0 && spriteSheet != null) {
+                renderOperations(operations);
+                hasRenderedFrame = true;
+            }
 
             JSONArray sounds = payload.optJSONArray("sounds");
             if (sounds != null) {
@@ -275,10 +300,12 @@ public final class ChromiumV8GameView extends View
                     vibrate(vibrations.optInt(i, 0));
                 }
             }
+            postInvalidateOnAnimation();
         } catch (Exception parseError) {
             runtimeError = "Resposta inválida do motor Chromium: "
                     + rootMessage(parseError);
             Log.e(TAG, runtimeError, parseError);
+            invalidate();
         }
     }
 
@@ -304,26 +331,81 @@ public final class ChromiumV8GameView extends View
         }
     }
 
+    private void ensureSurfaceCanvases() {
+        int mainWidth = Math.max(240, logicalWidth);
+        int surfaceHeight = (int) GAME_HEIGHT;
+        boolean resized = false;
+
+        if (mainSurfaceBitmap == null || mainSurfaceBitmap.getWidth() != mainWidth
+                || mainSurfaceBitmap.getHeight() != surfaceHeight) {
+            if (mainSurfaceBitmap != null) mainSurfaceBitmap.recycle();
+            mainSurfaceBitmap = Bitmap.createBitmap(
+                    mainWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
+            mainSurfaceCanvas = new Canvas(mainSurfaceBitmap);
+            resized = true;
+        }
+
+        int scoreWidth = (int) SCORE_WIDTH;
+        if (scoreSurfaceBitmap == null || scoreSurfaceBitmap.getWidth() != scoreWidth
+                || scoreSurfaceBitmap.getHeight() != surfaceHeight) {
+            if (scoreSurfaceBitmap != null) scoreSurfaceBitmap.recycle();
+            scoreSurfaceBitmap = Bitmap.createBitmap(
+                    scoreWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
+            scoreSurfaceCanvas = new Canvas(scoreSurfaceBitmap);
+            resized = true;
+        }
+
+        if (resized) hasRenderedFrame = false;
+    }
+
+    /**
+     * V8 returns only the Canvas commands emitted since the previous frame.
+     * Replay those commands into persistent bitmaps so a jump or game-over
+     * update cannot erase scenery that Chromium did not redraw in that batch.
+     */
+    private void renderOperations(JSONArray operations) {
+        ensureSurfaceCanvases();
+        drawSurface(mainSurfaceCanvas, operations, mainCanvasId);
+        drawSurface(scoreSurfaceCanvas, operations, scoreCanvasId);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int background = inverted ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
         canvas.drawColor(background);
 
-        if (spriteSheet != null && frameOperations != null) {
+        if (spriteSheet != null && hasRenderedFrame
+                && mainSurfaceBitmap != null && scoreSurfaceBitmap != null) {
             float density = getResources().getDisplayMetrics().density;
             float gameX = Math.max(0f, (getWidth() - logicalWidth * density) / 2f);
             float gameY = Math.max(0f, (getHeight() - GAME_HEIGHT * density) / 2f);
 
-            drawSurface(canvas, frameOperations, mainCanvasId,
-                    gameX, gameY, density);
+            Paint framePaint = inverted ? invertedBitmapPaint : surfacePaint;
+            framePaint.setAlpha(255);
+            framePaint.setColorFilter(inverted ? invertFilter : null);
 
-            float scoreX = gameX + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
-            drawSurface(canvas, frameOperations, scoreCanvasId,
-                    scoreX, gameY, density);
+            canvas.save();
+            canvas.translate(gameX, gameY);
+            canvas.scale(density, density);
+            canvas.drawBitmap(mainSurfaceBitmap, 0f, 0f, framePaint);
+            canvas.restore();
+
+            // Keep the score independently pinned to the top edge of the
+            // display, rather than centering it vertically with the ground.
+            float scoreX = gameX
+                    + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
+            float scoreY = 6f * density;
+            canvas.save();
+            canvas.translate(scoreX, scoreY);
+            canvas.scale(density, density);
+            canvas.drawBitmap(scoreSurfaceBitmap, 0f, 0f, framePaint);
+            canvas.restore();
+
+            framePaint.setColorFilter(null);
         }
 
-        if (!runtimeError.isEmpty() && frameOperations == null) {
+        if (!runtimeError.isEmpty() && !hasRenderedFrame) {
             textPaint.setColor(inverted ? Color.WHITE : Color.DKGRAY);
             canvas.drawText("Dinochromiums", 18f, getHeight() / 2f - 12f, textPaint);
             textPaint.setTextSize(12f);
@@ -331,63 +413,73 @@ public final class ChromiumV8GameView extends View
         }
     }
 
-    private void drawSurface(Canvas target, JSONArray operations, int canvasId,
-                             float left, float top, float density) {
-        target.save();
-        target.translate(left, top);
-        target.scale(density, density);
-
+    private void drawSurface(Canvas target, JSONArray operations, int canvasId) {
+        if (target == null) return;
+        int baseSaveCount = target.save();
         float alpha = 1f;
         ArrayDeque<Float> alphaStack = new ArrayDeque<>();
         Rect source = new Rect();
         RectF destination = new RectF();
 
-        for (int i = 0; i < operations.length(); i++) {
-            JSONArray operation = operations.optJSONArray(i);
-            if (operation == null || operation.length() < 2
-                    || operation.optInt(0, -1) != canvasId) {
-                continue;
+        try {
+            for (int i = 0; i < operations.length(); i++) {
+                JSONArray operation = operations.optJSONArray(i);
+                if (operation == null || operation.length() < 2
+                        || operation.optInt(0, -1) != canvasId) {
+                    continue;
+                }
+                String name = operation.optString(1, "");
+                switch (name) {
+                    case "save":
+                        target.save();
+                        alphaStack.push(alpha);
+                        break;
+                    case "restore":
+                        if (!alphaStack.isEmpty()) {
+                            target.restore();
+                            alpha = alphaStack.pop();
+                        }
+                        break;
+                    case "translate":
+                        target.translate((float) operation.optDouble(2, 0),
+                                (float) operation.optDouble(3, 0));
+                        break;
+                    case "scale":
+                        target.scale((float) operation.optDouble(2, 1),
+                                (float) operation.optDouble(3, 1));
+                        break;
+                    case "alpha":
+                        alpha = (float) Math.max(0, Math.min(1,
+                                operation.optDouble(2, 1)));
+                        break;
+                    case "drawImage":
+                        drawSprite(target, operation, source, destination, alpha);
+                        break;
+                    case "fillRect":
+                        drawFillRect(target, operation, alpha);
+                        break;
+                    case "strokeRect":
+                        drawStrokeRect(target, operation, alpha);
+                        break;
+                    case "clearRect":
+                        drawClearRect(target, operation);
+                        break;
+                    default:
+                        break;
+                }
             }
-            String name = operation.optString(1, "");
-            switch (name) {
-                case "save":
-                    target.save();
-                    alphaStack.push(alpha);
-                    break;
-                case "restore":
-                    target.restore();
-                    if (!alphaStack.isEmpty()) alpha = alphaStack.pop();
-                    break;
-                case "translate":
-                    target.translate((float) operation.optDouble(2, 0),
-                            (float) operation.optDouble(3, 0));
-                    break;
-                case "scale":
-                    target.scale((float) operation.optDouble(2, 1),
-                            (float) operation.optDouble(3, 1));
-                    break;
-                case "alpha":
-                    alpha = (float) Math.max(0, Math.min(1,
-                            operation.optDouble(2, 1)));
-                    break;
-                case "drawImage":
-                    drawSprite(target, operation, source, destination, alpha);
-                    break;
-                case "fillRect":
-                    drawFillRect(target, operation, alpha);
-                    break;
-                case "strokeRect":
-                    drawStrokeRect(target, operation, alpha);
-                    break;
-                case "clearRect":
-                    // The native frame is cleared before replay. This also
-                    // makes per-frame Canvas clears naturally deterministic.
-                    break;
-                default:
-                    break;
-            }
+        } finally {
+            target.restoreToCount(baseSaveCount);
         }
-        target.restore();
+    }
+
+    private void drawClearRect(Canvas canvas, JSONArray op) {
+        if (op.length() < 6) return;
+        float left = (float) op.optDouble(2, 0);
+        float top = (float) op.optDouble(3, 0);
+        float right = left + (float) op.optDouble(4, 0);
+        float bottom = top + (float) op.optDouble(5, 0);
+        canvas.drawRect(left, top, right, bottom, clearPaint);
     }
 
     private void drawSprite(Canvas canvas, JSONArray op, Rect src,
@@ -411,12 +503,13 @@ public final class ChromiumV8GameView extends View
         src.set(sx, sy, sx + sw, sy + sh);
         dst.set(dx, dy, dx + dw, dy + dh);
 
-        Paint paint = inverted ? invertedBitmapPaint : bitmapPaint;
-        // The recorded draw command already captures Canvas globalAlpha.
-        paint.setAlpha((int) (255f * Math.max(0f,
+        // Store the unfiltered sprite in the persistent surface. Night-mode
+        // inversion is applied once when the complete surface is presented.
+        bitmapPaint.setAlpha((int) (255f * Math.max(0f,
                 Math.min(1f, recordedAlpha))));
-        paint.setColorFilter(inverted ? invertFilter : null);
-        canvas.drawBitmap(spriteSheet, src, dst, paint);
+        bitmapPaint.setColorFilter(null);
+        canvas.drawBitmap(spriteSheet, src, dst, bitmapPaint);
+        bitmapPaint.setAlpha(255);
     }
 
     private void drawFillRect(Canvas canvas, JSONArray op, float alpha) {
@@ -550,5 +643,15 @@ public final class ChromiumV8GameView extends View
         removeFrameCallback();
         runtime.close();
         soundPool.release();
+        if (mainSurfaceBitmap != null) {
+            mainSurfaceBitmap.recycle();
+            mainSurfaceBitmap = null;
+            mainSurfaceCanvas = null;
+        }
+        if (scoreSurfaceBitmap != null) {
+            scoreSurfaceBitmap.recycle();
+            scoreSurfaceBitmap = null;
+            scoreSurfaceCanvas = null;
+        }
     }
 }
