@@ -80,7 +80,11 @@ if (!globalThis.DinoNative.__testGameState().crashed) {
 
 // Advance the original GameOverPanel RAF queue at 60 Hz. It must show the
 // Chromium logo frames first, then the real replay/back icon from the sprite sheet.
-const replayFramesSeen = new Set([2]);
+// Advance the original GameOverPanel RAF queue at 60 Hz. Match every
+// HDPI frame in order: the circular Chrome logo followed by the animation
+// frames that resolve into the square replay/back icon.
+const expectedReplaySequence = [2, 74, 146, 218, 290, 362, 434, 506];
+const actualReplaySequence = [2];
 for (let timestamp = 480; timestamp <= 2800; timestamp += 16) {
   const animationFrame = JSON.parse(globalThis.DinoNative.frame(timestamp));
   if (animationFrame.error) {
@@ -88,19 +92,24 @@ for (let timestamp = 480; timestamp <= 2800; timestamp += 16) {
   }
   for (const op of animationFrame.ops || []) {
     const sourceX = restartSpriteX(op);
-    if (sourceX !== null) replayFramesSeen.add(sourceX);
+    if (sourceX !== null) actualReplaySequence.push(sourceX);
   }
 }
-for (const expectedX of [74, 146, 506]) {
-  if (!replayFramesSeen.has(expectedX)) {
-    throw new Error(
-      "Original Game Over animation skipped sprite frame x=" + expectedX
-      + "; seen frames: " + JSON.stringify([...replayFramesSeen])
-    );
-  }
+if (JSON.stringify(actualReplaySequence) !== JSON.stringify(expectedReplaySequence)) {
+  throw new Error(
+    "Game Over icon sequence differs from Chromium/previous APK. Expected "
+    + JSON.stringify(expectedReplaySequence) + ", got "
+    + JSON.stringify(actualReplaySequence)
+  );
+}
+const finalGameOverState = globalThis.DinoNative.__testGameState();
+if (finalGameOverState.gameOverAnimationPending) {
+  throw new Error("Game Over animation kept running after the final replay icon");
+}
+if (!finalGameOverState.crashed) {
+  throw new Error("The final replay button disappeared before the player restarted");
 }
 
-console.log("Runner state before restart:", JSON.stringify(globalThis.DinoNative.__testGameState()));
 const restartFrame = JSON.parse(globalThis.DinoNative.input("restart", 13));
 if (restartFrame.error) {
   throw new Error("Chromium Enter-key restart failed:\n" + restartFrame.error);
