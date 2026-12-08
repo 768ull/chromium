@@ -516,6 +516,15 @@
   FakePointerEvent.prototype = Object.create(FakeMouseEvent.prototype);
   FakePointerEvent.prototype.constructor = FakePointerEvent;
 
+  function FakeTouchEvent(type, init) {
+    FakeEvent.call(this, type, init);
+    this.touches = init.touches || [];
+    this.targetTouches = init.targetTouches || this.touches;
+    this.changedTouches = init.changedTouches || this.touches;
+  }
+  FakeTouchEvent.prototype = Object.create(FakeEvent.prototype);
+  FakeTouchEvent.prototype.constructor = FakeTouchEvent;
+
   var originalCreateElement = document.createElement;
   document.createElement = function (tag) {
     var element = originalCreateElement(tag);
@@ -564,6 +573,9 @@
   global.KeyboardEvent = FakeKeyboardEvent;
   global.MouseEvent = FakeMouseEvent;
   global.PointerEvent = FakePointerEvent;
+  // Chromium checks instanceof TouchEvent before MouseEvent in its
+  // high-score hit-test path. Provide the missing browser constructor in V8.
+  global.TouchEvent = FakeTouchEvent;
   global.atob = decodeBase64;
   global.getComputedStyle = windowObject.getComputedStyle;
   global.DinoNative = DinoNative;
