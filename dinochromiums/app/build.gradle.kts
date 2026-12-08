@@ -18,6 +18,10 @@ android {
         // The embedded J2V8 AAR declares Android API 26 as its minimum.
         minSdk = 26
         targetSdk = 36
+        // The target handset uses ARM64; omit unused x86/32-bit V8 binaries.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         versionCode = generatedVersionCode
         versionName = generatedVersionName
     }
