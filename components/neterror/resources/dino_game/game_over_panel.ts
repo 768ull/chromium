@@ -74,9 +74,9 @@ export class GameOverPanel {
   private altGameModeActive: boolean;
   private frameTimeStamp: number = 0;
   private animTimer: number = 0;
-  // Native builds skip the two Chromium-logo transition frames so the
-  // Game Over action immediately presents the actual replay control.
-  private currentFrame: number = 2;
+  // Preserve Chromium's original Game Over animation: show its logo frames
+  // first, then animate into the replay/back control.
+  private currentFrame: number = 0;
   private gameOverRafId: number|null = null;
   private flashTimer: number = 0;
   private flashCounter: number = 0;
@@ -336,7 +336,7 @@ export class GameOverPanel {
     }
     this.animTimer = 0;
     this.frameTimeStamp = 0;
-    this.currentFrame = 2;
+    this.currentFrame = 0;
     this.flashTimer = 0;
     this.flashCounter = 0;
     this.originalText = true;
