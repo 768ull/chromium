@@ -1115,12 +1115,13 @@ public final class NativeDinoGameView extends View implements Choreographer.Fram
         int phase = NIGHT_MOON_PHASES[
                 Math.max(0, Math.min(NIGHT_MOON_PHASES.length - 1, nightPhase))];
         int moonWidth = nightPhase == 3 ? 80 : 40;
+        // Chromium NightMode rounds moving moon/star positions at draw time.
         drawSprite(canvas, SPRITE_MOON_X + phase * 2, SPRITE_MOON_Y,
-                moonWidth, 80, nightX, 30f, moonWidth / 2f, 40f);
+                moonWidth, 80, Math.round(nightX), 30f, moonWidth / 2f, 40f);
         drawSprite(canvas, SPRITE_STAR_X, SPRITE_STAR_Y,
-                18, 18, nightStarX1, nightStarY1, 9, 9);
+                18, 18, Math.round(nightStarX1), nightStarY1, 9, 9);
         drawSprite(canvas, SPRITE_STAR_X, SPRITE_STAR_Y,
-                18, 18, nightStarX2, nightStarY2, 9, 9);
+                18, 18, Math.round(nightStarX2), nightStarY2, 9, 9);
         spritePaint.setAlpha(oldAlpha);
     }
 
