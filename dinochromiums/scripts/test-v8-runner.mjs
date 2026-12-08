@@ -38,6 +38,10 @@ const dayFrame = JSON.parse(globalThis.DinoNative.setDarkMode(false));
 if (dayFrame.darkMode) {
   throw new Error("Android day mode did not restore the light scene");
 }
+const idleState = globalThis.DinoNative.__testGameState();
+if (idleState.pendingRafCount < 1) {
+  throw new Error("Chromium's initial idle/blink animation was not scheduled");
+}
 
 const firstStartFrame = JSON.parse(globalThis.DinoNative.startFirstGame());
 if (firstStartFrame.error) {
@@ -51,6 +55,10 @@ if (!firstRunState.containerDetected) {
 if (!firstRunState.activated || !firstRunState.playing ||
     firstRunState.playingIntro || firstRunState.jumpCount !== 1) {
   throw new Error("The first attempt did not enter Chromium's active/jump state: "
+    + JSON.stringify(firstRunState));
+}
+if (firstRunState.pendingRafCount !== 1) {
+  throw new Error("The first run retained duplicate idle animation callbacks: "
     + JSON.stringify(firstRunState));
 }
 
@@ -67,6 +75,10 @@ for (let timestamp = firstRunTime + 16;
   const current = globalThis.DinoNative.__testGameState();
   if (current.playingIntro) {
     throw new Error("The first native attempt re-entered the browser-only intro");
+  }
+  if (current.pendingRafCount !== 1) {
+    throw new Error("The first-run animation loop duplicated its RAF callbacks: "
+      + JSON.stringify(current));
   }
   if (firstHorizonStart !== null && current.horizonX &&
       current.horizonX[0] !== firstHorizonStart) {
@@ -191,6 +203,9 @@ for (let timestamp = retryTime + 16;
 }
 if (!retryMoved) {
   throw new Error("The ground/horizon did not move during the replay attempt");
+}
+if (globalThis.DinoNative.__testGameState().pendingRafCount !== 1) {
+  throw new Error("The replay animation loop is not a single scheduled RAF");
 }
 
 console.log(

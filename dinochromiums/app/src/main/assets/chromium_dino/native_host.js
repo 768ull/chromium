@@ -495,6 +495,13 @@
         }
 
         if (!state.runner.activated) {
+          // Match the reset performed by Runner.restart(): discard the initial
+          // idle/blink RAF before the first live update loop is scheduled.
+          if (state.runner.raqId) cancelAnimationFrame(state.runner.raqId);
+          state.runner.raqId = 0;
+          state.runner.updatePending = false;
+          state.raf.clear();
+
           // Native Canvas is full width immediately; there is no browser CSS
           // intro animation to wait for. Enter Chromium's normal active state
           // used once the intro ends, so the first run moves just like a replay.
@@ -636,6 +643,7 @@
         playingIntro: !!(state.runner && state.runner.playingIntro),
         jumpCount: state.runner && state.runner.tRex
           ? state.runner.tRex.jumpCount : 0,
+        pendingRafCount: state.raf.size,
         containerDetected: !!(state.runner && state.container
           && state.container === state.runner.containerEl),
         introDeadline: state.introDeadline,
