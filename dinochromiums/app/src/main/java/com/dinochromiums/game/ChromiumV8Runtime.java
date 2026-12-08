@@ -91,6 +91,24 @@ public final class ChromiumV8Runtime implements AutoCloseable {
         });
     }
 
+    /** Pause the original Runner when Android leaves the foreground. */
+    public CompletableFuture<String> pause() {
+        return simpleCall("DinoNative.pause();", "dino-native-pause.js");
+    }
+
+    /** Resume the original Runner when Android returns to the foreground. */
+    public CompletableFuture<String> resume() {
+        return simpleCall("DinoNative.resume();", "dino-native-resume.js");
+    }
+
+    private CompletableFuture<String> simpleCall(String script, String name) {
+        return submit(() -> {
+            requireInitialized();
+            Object value = executeScript(script, name);
+            return value == null ? "{}" : String.valueOf(value);
+        });
+    }
+
     /** Notify Chromium Runner that the logical viewport changed. */
     public CompletableFuture<String> resize(int logicalWidth, int logicalHeight) {
         return submit(() -> {
