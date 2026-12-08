@@ -1,60 +1,54 @@
 # Dinochromiums — standalone Chromium V8 engine
 
-This branch is the isolated V8-engine integration track. The previous
-`native-android-v1` branch remains unchanged and remains the known native
-Android fallback.
+This branch integrates the original Chromium T-Rex Runner into a native
+Android APK. The earlier native-android-v1 branch remains available as a
+separate native Java fallback.
 
-## Engine choice
+## Engine
 
-- V8 is embedded through J2V8, using the Android-focused
-  `io.github.k4k7us23:j2v8:1.1` package.
-- This is the JavaScript engine used by Chromium, not the Chromium browser.
-- No WebView, HTML browser view, Chrome process, or browser UI is introduced.
-- The V8 isolate is owned by one dedicated thread because J2V8/V8 objects are
-  thread-affine.
-- The dependency fork updates V8 to the 13.9-era line and addresses Android
-  16 KB page alignment; its Android ABI packaging must still be verified in
-  the produced APK and on the target handset.
+- Embedded standalone V8 through the Android J2V8 binding
+  io.github.k4k7us23:j2v8:1.1.
+- No WebView, Chrome browser process, browser UI or external game website.
+- The V8 isolate is owned by one dedicated worker thread because V8 objects
+  are thread-affine.
+- The J2V8 fork identifies its V8 build as 13.8.258.19 and documents Android
+  16 KB page-alignment support. The final APK still needs to be checked for
+  included ABIs and tested on the target phone.
 
-## Canonical game source
+## Original game code
 
-The game logic must be ported from the Chromium source already present in this
-repository:
+The authoritative source is Chromium's own
+components/neterror/resources/dino_game/ directory. The build script
+bundles offline.ts and its imported modules with esbuild. The resulting
+chromium-dino.js is packaged in the APK and evaluated directly by V8.
 
-`components/neterror/resources/dino_game/`
+The key modules are:
 
-Important original modules include:
+- offline.ts — Runner lifecycle, frame scheduling, collisions and scoring.
+- trex.ts — jump physics and running/ducking animation.
+- horizon.ts, horizon_line.ts — ground, clouds and scrolling world.
+- obstacle.ts — cactus and pterodactyl movement/spawn logic.
+- distance_meter.ts, night_mode.ts — score and night cycle.
 
-- `offline.ts` — Runner lifecycle, frame scheduling, scoring and game states.
-- `trex.ts` — jump physics, running/ducking animation and collision boxes.
-- `horizon.ts`, `horizon_line.ts` — ground, clouds and world movement.
-- `obstacle.ts` — cactus and pterodactyl spawning, motion and collisions.
-- `night_mode.ts`, `distance_meter.ts` — night cycle and score display.
+The game simulation is not reimplemented in Java.
 
-Do not recreate these mechanics in Java. Keep the Chromium TypeScript/JavaScript
-implementation authoritative.
+## Native host adapter
 
-## Required native host adapter
+V8 does not supply browser APIs. native_host.js provides a minimal
+compatibility layer for the subset used by Chromium Runner: the required DOM
+elements, sprite image handles, Canvas 2D command recording, requestAnimationFrame,
+touch/keyboard events and audio buffers.
 
-The upstream Runner currently expects browser facilities: DOM elements,
-HTMLCanvasElement/CanvasRenderingContext2D, image sprites, event listeners,
-timers, and audio APIs. V8 does not provide those browser APIs by itself.
-Therefore the next stage must implement a small host adapter:
+ChromiumV8Runtime evaluates the adapter and original bundle on its V8 thread.
+ChromiumV8GameView forwards input and display timestamps to Runner, then
+replays the resulting Canvas commands using Android's hardware-accelerated
+Canvas. Android's SoundPool handles the original packaged sound effects.
 
-1. Compile the original TypeScript modules into a deterministic JavaScript
-   bundle, preserving the upstream game logic.
-2. Provide the minimal DOM/canvas surface the Runner actually uses.
-3. Translate Canvas draw commands into Android hardware-accelerated rendering
-   without changing game simulation calculations.
-4. Route touch/key events and frame timestamps from Android into Runner.
-5. Route original sound effects to Android audio.
-6. Compare score, obstacle positions, jump trajectory and frame progression
-   against the unmodified Chromium implementation.
+## Validation still required
 
-## Current status
-
-The V8 dependency and a thread-confined runtime wrapper are added. A packaged
-smoke test verifies that the runtime can evaluate JavaScript once initialized.
-This is an integration foundation, not yet the completed game-engine swap:
-the existing Android Canvas game remains active until the original Runner
-bundle and host adapter pass build and behavior tests.
+The implementation is now connected end-to-end in source and the V8 release
+workflow compiles the original game bundle before packaging the APK. It still
+requires a green Actions build and physical-device testing. In particular,
+verify jump hold/release, ducking, all obstacle types, score/high-score,
+game-over restart, night-mode inversion, orientation/resize, app pause/resume
+and sound timing against Chromium's reference game.
