@@ -443,7 +443,13 @@
         if (!state.runner) return takeFrame();
         state.now += 1;
         var event;
-        if (type === 'keydown' || type === 'keyup') {
+        if (type === 'restart') {
+          // Android taps use Chromium's own supported restart key path. This
+          // avoids relying on browser hit-testing for a synthetic pointer-up.
+          event = new FakeKeyboardEvent('keyup', {
+            keyCode: 13, target: state.gameCanvas || state.container
+          });
+        } else if (type === 'keydown' || type === 'keyup') {
           event = new FakeKeyboardEvent(type, { keyCode: Number(keyCode) || 0,
             target: state.container });
         } else if (type === 'pointerdown' || type === 'pointerup') {
@@ -481,6 +487,21 @@
         state.runner.adjustDimensions();
       }
       return takeFrame();
+    },
+    // CI-only hooks exercise the real Chromium Game Over and restart handlers.
+    __testForceGameOver: function () {
+      if (!state.runner || typeof state.runner.gameOver !== 'function') {
+        throw new Error('Original Chromium Runner is not initialized');
+      }
+      state.runner.gameOver();
+      return takeFrame();
+    },
+    __testGameState: function () {
+      return {
+        crashed: !!(state.runner && state.runner.crashed),
+        playing: !!(state.runner && state.runner.playing),
+        paused: !!(state.runner && state.runner.paused)
+      };
     },
     takeFrame: takeFrame
   };
