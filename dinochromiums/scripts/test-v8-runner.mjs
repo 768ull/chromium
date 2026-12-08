@@ -101,7 +101,7 @@ const initialLogoFrame = gameOverDrawCommands.some(
 if (!initialLogoFrame) {
   throw new Error("Game Over did not begin with Chromium's original logo frame");
 }
-if (!globalThis.DinoNative.__testGameState().crashed) {
+if (!globalThis.DinoNative.__testGameState().crashed || !gameOverFrame.crashed) {
   throw new Error("Test Game Over did not put the original Runner into crashed state");
 }
 
@@ -154,6 +154,15 @@ if (finalGameOverState.gameOverAnimationPending) {
 }
 if (!finalGameOverState.crashed) {
   throw new Error("The final replay button disappeared before the player restarted");
+}
+
+const blockedTapDown = JSON.parse(globalThis.DinoNative.input("touchstart", 0));
+const blockedTapUp = JSON.parse(globalThis.DinoNative.input("touchend", 0));
+const blockedEnterDown = JSON.parse(globalThis.DinoNative.input("keydown", 13));
+const blockedEnterUp = JSON.parse(globalThis.DinoNative.input("keyup", 13));
+if (!globalThis.DinoNative.__testGameState().crashed || !blockedTapUp.crashed
+    || !blockedEnterUp.crashed) {
+  throw new Error("A tap or Enter key restarted the game without the replay-button action");
 }
 
 const restartFrame = JSON.parse(globalThis.DinoNative.input("restart", 13));

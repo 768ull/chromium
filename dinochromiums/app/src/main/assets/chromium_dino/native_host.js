@@ -444,6 +444,7 @@
       highScore: state.highScore,
       inverted: state.inverted,
       darkMode: state.darkMode,
+      crashed: !!(state.runner && state.runner.crashed),
       width: state.width,
       height: state.height,
       mainCanvasId: state.mainCanvasId,
@@ -513,6 +514,10 @@
     input: function (type, keyCode) {
       try {
         if (!state.runner) return takeFrame();
+        // Ignore all screen/key input while crashed. Android sends the explicit
+        // restart action only after the user presses Chromium's replay button.
+        if (state.runner.crashed && type !== 'restart') return takeFrame();
+        if (!state.runner.crashed && type === 'restart') return takeFrame();
         state.now += 1;
         var event;
         if (type === 'restart') {

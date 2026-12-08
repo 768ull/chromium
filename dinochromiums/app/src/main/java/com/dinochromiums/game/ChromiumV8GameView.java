@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -61,6 +62,7 @@ public final class ChromiumV8GameView extends View
     private static final int CONTROL_THEME_AUTO = 3;
     private static final int CONTROL_THEME_LIGHT = 4;
     private static final int CONTROL_THEME_DARK = 5;
+    private static final int CONTROL_RESTART = 6;
     private static final float GAME_HEIGHT = 150f;
     private static final float SCORE_WIDTH = 260f;
     private static final float SCORE_HEIGHT = 24f;
@@ -103,6 +105,10 @@ public final class ChromiumV8GameView extends View
     private final RectF themeAutoBounds = new RectF();
     private final RectF themeLightBounds = new RectF();
     private final RectF themeDarkBounds = new RectF();
+    // Bounds are captured from Chromium's final replay sprite after its Game Over animation.
+    private final RectF gameOverReplayCanvasBounds = new RectF();
+    private final Matrix reusableReplayMatrix = new Matrix();
+    private final RectF reusableReplaySpriteBounds = new RectF();
 
     // The renderer mutates working surfaces. The View draws immutable
     // snapshots so HWUI never samples a Bitmap while Canvas is changing it.
@@ -123,6 +129,7 @@ public final class ChromiumV8GameView extends View
     private volatile int logicalHeight = 150;
     private volatile boolean inverted;
     private volatile boolean darkMode;
+    private volatile boolean crashed;
     private volatile String runtimeError = "";
     private volatile boolean frameInFlight;
     private volatile boolean engineReady;
@@ -444,6 +451,13 @@ public final class ChromiumV8GameView extends View
             scoreCanvasId = payload.optInt("scoreCanvasId", scoreCanvasId);
             inverted = payload.optBoolean("inverted", inverted);
             darkMode = payload.optBoolean("darkMode", darkMode);
+            boolean nextCrashed = payload.optBoolean("crashed", crashed);
+            if (nextCrashed != crashed) {
+                synchronized (surfaceLock) {
+                    gameOverReplayCanvasBounds.setEmpty();
+                }
+            }
+            crashed = nextCrashed;
 
             JSONArray operations = payload.optJSONArray("ops");
             if (operations != null && operations.length() > 0 && spriteSheet != null) {
@@ -755,6 +769,23 @@ public final class ChromiumV8GameView extends View
     }
 
     private void handleNativeControl(int control) {
+        if (control == CONTROL_RESTART) {
+            // Only Chromium's visible, fully animated replay icon can restart a crashed run.
+            if (crashed && isGameOverReplayButtonHit(
+                    gameOverReplayCanvasBounds.centerX() * getResources()
+                            .getDisplayMetrics().density
+                            + Math.max(0f, (getWidth() - logicalWidth
+                                    * getResources().getDisplayMetrics().density) / 2f),
+                    gameOverReplayCanvasBounds.centerY() * getResources()
+                            .getDisplayMetrics().density
+                            + Math.max(0f, (getHeight() - GAME_HEIGHT
+                                    * getResources().getDisplayMetrics().density) / 2f))) {
+                sendInput("restart", 13);
+                resetFrameClock();
+                requestNextFrame();
+            }
+            return;
+        }
         if (control == CONTROL_SETTINGS) {
             settingsOpen = !settingsOpen;
             if (nativeGameStarted && engineReady) {
@@ -824,10 +855,30 @@ public final class ChromiumV8GameView extends View
             if (themeDarkBounds.contains(x, y)) return CONTROL_THEME_DARK;
             return CONTROL_SETTINGS;
         }
+        if (crashed && isGameOverReplayButtonHit(x, y)) {
+            return CONTROL_RESTART;
+        }
         if (!nativeGameStarted && playButtonBounds.contains(x, y)) {
             return CONTROL_PLAY;
         }
         return CONTROL_NONE;
+    }
+
+    private boolean isGameOverReplayButtonHit(float x, float y) {
+        synchronized (surfaceLock) {
+            if (gameOverReplayCanvasBounds.isEmpty()) return false;
+            float density = getResources().getDisplayMetrics().density;
+            float gameX = Math.max(0f,
+                    (getWidth() - logicalWidth * density) / 2f);
+            float gameY = Math.max(0f,
+                    (getHeight() - GAME_HEIGHT * density) / 2f);
+            float padding = 10f * density;
+            float left = gameX + gameOverReplayCanvasBounds.left * density - padding;
+            float top = gameY + gameOverReplayCanvasBounds.top * density - padding;
+            float right = gameX + gameOverReplayCanvasBounds.right * density + padding;
+            float bottom = gameY + gameOverReplayCanvasBounds.bottom * density + padding;
+            return x >= left && x <= right && y >= top && y <= bottom;
+        }
     }
 
     private void resumeAfterSettingsOutsideTap() {
@@ -887,6 +938,19 @@ public final class ChromiumV8GameView extends View
                                 operation.optDouble(2, 1)));
                         break;
                     case "drawImage":
+                        if (canvasId == mainCanvasId && crashed
+                                && isFinalGameOverReplaySprite(operation)) {
+                            reusableReplaySpriteBounds.set(
+                                    (float) operation.optDouble(7, 0),
+                                    (float) operation.optDouble(8, 0),
+                                    (float) (operation.optDouble(7, 0)
+                                            + operation.optDouble(9, 0)),
+                                    (float) (operation.optDouble(8, 0)
+                                            + operation.optDouble(10, 0)));
+                            target.getMatrix(reusableReplayMatrix);
+                            reusableReplayMatrix.mapRect(reusableReplaySpriteBounds);
+                            gameOverReplayCanvasBounds.set(reusableReplaySpriteBounds);
+                        }
                         drawSprite(target, operation, source, destination, alpha);
                         break;
                     case "fillRect":
@@ -905,6 +969,15 @@ public final class ChromiumV8GameView extends View
         } finally {
             target.restoreToCount(baseSaveCount);
         }
+    }
+
+    private boolean isFinalGameOverReplaySprite(JSONArray operation) {
+        return operation.length() >= 12
+                && "sprite2x".equals(operation.optString(2, ""))
+                && Math.round(operation.optDouble(3, 0)) == 506
+                && Math.round(operation.optDouble(4, 0)) == 130
+                && Math.round(operation.optDouble(5, 0)) == 72
+                && Math.round(operation.optDouble(6, 0)) == 64;
     }
 
     private void drawClearRect(Canvas canvas, JSONArray op) {
@@ -985,7 +1058,7 @@ public final class ChromiumV8GameView extends View
         if (action == MotionEvent.ACTION_DOWN) {
             pressedControl = hitTestNativeControls(event.getX(), event.getY());
             if (pressedControl != CONTROL_NONE) return true;
-            if (settingsOpen || !nativeGameStarted) return true;
+            if (settingsOpen || !nativeGameStarted || crashed) return true;
 
             forwardedGameTouch = true;
             sendInput("touchstart", 0);
@@ -1008,9 +1081,8 @@ public final class ChromiumV8GameView extends View
                 resumeAfterSettingsOutsideTap();
                 return true;
             }
-            if (forwardedGameTouch && nativeGameStarted) {
+            if (forwardedGameTouch && nativeGameStarted && !crashed) {
                 sendInput("touchend", 0);
-                sendInput("restart", 13);
             }
             forwardedGameTouch = false;
             return true;
@@ -1028,7 +1100,7 @@ public final class ChromiumV8GameView extends View
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         int chromiumCode = mapKeyCode(keyCode);
-        if (!nativeGameStarted || settingsOpen) {
+        if (!nativeGameStarted || settingsOpen || crashed) {
             return chromiumCode != 0 || super.onKeyDown(keyCode, event);
         }
         if (chromiumCode != 0) {
@@ -1041,7 +1113,7 @@ public final class ChromiumV8GameView extends View
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         int chromiumCode = mapKeyCode(keyCode);
-        if (!nativeGameStarted || settingsOpen) {
+        if (!nativeGameStarted || settingsOpen || crashed) {
             return chromiumCode != 0 || super.onKeyUp(keyCode, event);
         }
         if (chromiumCode != 0) {
