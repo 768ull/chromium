@@ -45,6 +45,7 @@ public final class ChromiumV8GameView extends View
     private static final String HIGH_SCORE_KEY = "highScore";
     private static final float GAME_HEIGHT = 150f;
     private static final float SCORE_WIDTH = 260f;
+    private static final float SCORE_HEIGHT = 24f;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Choreographer choreographer = Choreographer.getInstance();
@@ -333,24 +334,25 @@ public final class ChromiumV8GameView extends View
 
     private void ensureSurfaceCanvases() {
         int mainWidth = Math.max(240, logicalWidth);
-        int surfaceHeight = (int) GAME_HEIGHT;
+        int mainHeight = (int) GAME_HEIGHT;
         boolean resized = false;
 
         if (mainSurfaceBitmap == null || mainSurfaceBitmap.getWidth() != mainWidth
-                || mainSurfaceBitmap.getHeight() != surfaceHeight) {
+                || mainSurfaceBitmap.getHeight() != mainHeight) {
             if (mainSurfaceBitmap != null) mainSurfaceBitmap.recycle();
             mainSurfaceBitmap = Bitmap.createBitmap(
-                    mainWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
+                    mainWidth, mainHeight, Bitmap.Config.ARGB_8888);
             mainSurfaceCanvas = new Canvas(mainSurfaceBitmap);
             resized = true;
         }
 
         int scoreWidth = (int) SCORE_WIDTH;
+        int scoreHeight = (int) SCORE_HEIGHT;
         if (scoreSurfaceBitmap == null || scoreSurfaceBitmap.getWidth() != scoreWidth
-                || scoreSurfaceBitmap.getHeight() != surfaceHeight) {
+                || scoreSurfaceBitmap.getHeight() != scoreHeight) {
             if (scoreSurfaceBitmap != null) scoreSurfaceBitmap.recycle();
             scoreSurfaceBitmap = Bitmap.createBitmap(
-                    scoreWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
+                    scoreWidth, scoreHeight, Bitmap.Config.ARGB_8888);
             scoreSurfaceCanvas = new Canvas(scoreSurfaceBitmap);
             resized = true;
         }
