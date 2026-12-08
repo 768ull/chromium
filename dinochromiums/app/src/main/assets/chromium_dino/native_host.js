@@ -288,7 +288,9 @@
     document: document,
     navigator: {
       userAgent: 'Android',
-      vibrate: function () {},
+      vibrate: function (duration) {
+        state.vibrations.push(Number(duration) || 0);
+      },
       getGamepads: function () { return []; }
     },
     devicePixelRatio: 2,
@@ -470,7 +472,9 @@
       windowObject.innerWidth = state.width;
       windowObject.innerHeight = Number(height) || windowObject.innerHeight;
       windowObject.dispatchEvent(new FakeEvent('resize'));
-      if (state.runner && state.runner.debounceResize) state.runner.debounceResize();
+      if (state.runner && typeof state.runner.adjustDimensions === 'function') {
+        state.runner.adjustDimensions();
+      }
       return takeFrame();
     },
     takeFrame: takeFrame
