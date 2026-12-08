@@ -56,16 +56,27 @@
   function makeClassList(owner) {
     var values = new Set();
     return {
-      add: function (name) { values.add(String(name)); },
-      remove: function (name) { values.delete(String(name)); },
+      add: function (name) {
+        name = String(name);
+        values.add(name);
+        if (owner === document.documentElement && name === 'inverted') {
+          state.inverted = true;
+        }
+      },
+      remove: function (name) {
+        name = String(name);
+        values.delete(name);
+        if (owner === document.documentElement && name === 'inverted') {
+          state.inverted = false;
+        }
+      },
       contains: function (name) { return values.has(String(name)); },
       toggle: function (name, force) {
         name = String(name);
         var enabled = force === undefined ? !values.has(name) : !!force;
-        // The native app follows Android's system day/night appearance. A
-        // gameplay reset must not force the view back to daylight at night.
+        // Keep Chromium's gameplay inversion separate from the Android
+        // system appearance. Android day/night is carried as its own flag.
         if (owner === document.documentElement && name === 'inverted') {
-          enabled = enabled || state.darkMode;
           state.inverted = enabled;
         }
         if (enabled) values.add(name); else values.delete(name);
@@ -92,11 +103,25 @@
     this.tagName = String(tagName || 'div').toUpperCase();
     this.children = [];
     this.parentNode = null;
-    this.className = '';
+    this.__className = '';
     this.id = '';
     this.textContent = '';
     this.attributes = Object.create(null);
     this.style = {};
+    var element = this;
+    Object.defineProperty(this.style, 'webkitAnimation', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return element.__webkitAnimation || ''; },
+      set: function (value) {
+        element.__webkitAnimation = String(value || '');
+        if (state.container === element && element.__webkitAnimation) {
+          state.introDeadline = state.now + 400;
+        } else if (state.container === element) {
+          state.introDeadline = 0;
+        }
+      }
+    });
     this.classList = makeClassList(this);
     this.offsetHeight = state.height;
     this.offsetWidth = state.width;
@@ -107,6 +132,16 @@
     this.__nativeImageId = '';
     this.__nativeCanvasId = 0;
   }
+  Object.defineProperty(FakeElement.prototype, 'className', {
+    configurable: true,
+    get: function () { return this.__className || ''; },
+    set: function (value) {
+      this.__className = String(value || '');
+      if (this.__className.split(/\\s+/).indexOf('runner-container') >= 0) {
+        state.container = this;
+      }
+    }
+  });
   FakeElement.prototype.addEventListener = addListener;
   FakeElement.prototype.removeEventListener = function (type, listener) {
     var list = listenersFor(this)[type] || [];
@@ -408,6 +443,7 @@
       vibrations: state.vibrations,
       highScore: state.highScore,
       inverted: state.inverted,
+      darkMode: state.darkMode,
       width: state.width,
       height: state.height,
       mainCanvasId: state.mainCanvasId,
@@ -554,6 +590,14 @@
           ? state.runner.isCanvasInView() : null,
         currentReplayFrame: state.runner && state.runner.gameOverPanel
           ? state.runner.gameOverPanel.currentFrame : null,
+        activated: !!(state.runner && state.runner.activated),
+        playingIntro: !!(state.runner && state.runner.playingIntro),
+        containerDetected: !!(state.runner && state.container
+          && state.container === state.runner.containerEl),
+        introDeadline: state.introDeadline,
+        horizonX: state.runner && state.runner.horizon
+          && state.runner.horizon.horizonLines[0]
+          ? state.runner.horizon.horizonLines[0].xPos.slice() : null,
         gameOverAnimationPending: !!(state.runner && state.runner.gameOverPanel
           && state.runner.gameOverPanel.gameOverRafId),
         now: state.now
@@ -592,20 +636,8 @@
         state.scoreCanvasId = element.__nativeCanvasId;
       }
     }
-    if (String(tag).toLowerCase() === 'div' && !state.container &&
-        !element.id) {
-      // First div created after runner initialisation is used as Runner container.
-      state.container = element;
-      var descriptor = { value: '', writable: true, configurable: true };
-      Object.defineProperty(element.style, 'webkitAnimation', {
-        get: function () { return descriptor.value; },
-        set: function (value) {
-          descriptor.value = String(value || '');
-          if (descriptor.value) state.introDeadline = state.now + 400;
-          else state.introDeadline = 0;
-        }
-      });
-    }
+    // FakeElement.className identifies the exact .runner-container element;
+    // do not guess that it is simply the first div created by Runner.
     return element;
   };
 
