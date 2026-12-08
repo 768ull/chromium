@@ -99,10 +99,16 @@ public final class ChromiumV8GameView extends View
     private final RectF themeLightBounds = new RectF();
     private final RectF themeDarkBounds = new RectF();
 
-    // Chromium emits incremental Canvas commands. Keep each canvas as a
-    // persistent bitmap instead of clearing the whole Android View per frame.
+    // The renderer mutates working surfaces. The View draws immutable
+    // snapshots so HWUI never samples a Bitmap while Canvas is changing it.
+    private static final int SNAPSHOT_RETIRE_COUNT = 3;
+    private final Bitmap[] retiredMainSnapshots = new Bitmap[SNAPSHOT_RETIRE_COUNT];
+    private final Bitmap[] retiredScoreSnapshots = new Bitmap[SNAPSHOT_RETIRE_COUNT];
+    private int snapshotRetireCursor;
     private Bitmap mainSurfaceBitmap;
     private Bitmap scoreSurfaceBitmap;
+    private Bitmap displayMainSnapshot;
+    private Bitmap displayScoreSnapshot;
     private Canvas mainSurfaceCanvas;
     private Canvas scoreSurfaceCanvas;
     private boolean hasRenderedFrame;
@@ -142,12 +148,10 @@ public final class ChromiumV8GameView extends View
         setFocusable(true);
         setFocusableInTouchMode(true);
         setClickable(true);
-        // This view reads Bitmaps that a renderer worker updates. A hardware
-        // layer can keep sampling a mutable Bitmap after onDraw returns,
-        // racing the next Canvas writes and causing tearing/flicker.
-        // Software composition copies the Bitmap synchronously while the
-        // surface lock is held, then composites the completed snapshot.
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        // Keep Android's hardware compositor. Published snapshots are
+        // immutable, avoiding mutable-Bitmap GPU races without forcing
+        // expensive software rasterization (notably for the dark-mode filter).
+        setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         preferences = context.getApplicationContext().getSharedPreferences(
                 PREFS, Context.MODE_PRIVATE);
@@ -441,7 +445,8 @@ public final class ChromiumV8GameView extends View
                 synchronized (surfaceLock) {
                     if (disposed) return;
                     renderOperations(operations);
-                    hasRenderedFrame = true;
+                    publishSurfaceSnapshotsLocked();
+                    hasRenderedFrame = displayMainSnapshot != null;
                 }
             }
 
@@ -515,6 +520,28 @@ public final class ChromiumV8GameView extends View
     }
 
     /**
+     * Publish stable, immutable images for HWUI. The working canvases remain
+     * incremental and writable; only these snapshots are passed to onDraw.
+     */
+    private void publishSurfaceSnapshotsLocked() {
+        if (mainSurfaceBitmap == null || scoreSurfaceBitmap == null) return;
+        Bitmap nextMain = mainSurfaceBitmap.copy(Bitmap.Config.ARGB_8888, false);
+        Bitmap nextScore = scoreSurfaceBitmap.copy(Bitmap.Config.ARGB_8888, false);
+        if (nextMain == null || nextScore == null) {
+            if (nextMain != null) nextMain.recycle();
+            if (nextScore != null) nextScore.recycle();
+            throw new IllegalStateException("Não foi possível publicar o quadro do jogo.");
+        }
+
+        int retire = snapshotRetireCursor;
+        retiredMainSnapshots[retire] = displayMainSnapshot;
+        retiredScoreSnapshots[retire] = displayScoreSnapshot;
+        displayMainSnapshot = nextMain;
+        displayScoreSnapshot = nextScore;
+        snapshotRetireCursor = (retire + 1) % SNAPSHOT_RETIRE_COUNT;
+    }
+
+    /**
      * V8 returns only the Canvas commands emitted since the previous frame.
      * Replay those commands into persistent bitmaps so a jump or game-over
      * update cannot erase scenery that Chromium did not redraw in that batch.
@@ -533,39 +560,43 @@ public final class ChromiumV8GameView extends View
                 ? Color.rgb(8, 8, 8) : Color.rgb(247, 247, 247);
         canvas.drawColor(background);
 
+        // Immutable snapshots remain safe for HWUI even after newer frames
+        // are published by the renderer worker.
+        Bitmap mainFrame;
+        Bitmap scoreFrame;
         synchronized (surfaceLock) {
-            if (spriteSheet != null && hasRenderedFrame
-                    && mainSurfaceBitmap != null && scoreSurfaceBitmap != null) {
-                float density = getResources().getDisplayMetrics().density;
-                float gameX = Math.max(0f,
-                        (getWidth() - logicalWidth * density) / 2f);
-                float gameY = Math.max(0f,
-                        (getHeight() - GAME_HEIGHT * density) / 2f);
+            mainFrame = displayMainSnapshot;
+            scoreFrame = displayScoreSnapshot;
+        }
+        if (spriteSheet != null && hasRenderedFrame
+                && mainFrame != null && scoreFrame != null) {
+            float density = getResources().getDisplayMetrics().density;
+            float gameX = Math.max(0f,
+                    (getWidth() - logicalWidth * density) / 2f);
+            float gameY = Math.max(0f,
+                    (getHeight() - GAME_HEIGHT * density) / 2f);
 
-                Paint framePaint = useDarkPalette
-                        ? invertedBitmapPaint : surfacePaint;
-                framePaint.setAlpha(255);
-                framePaint.setColorFilter(useDarkPalette ? invertFilter : null);
+            Paint framePaint = useDarkPalette
+                    ? invertedBitmapPaint : surfacePaint;
+            framePaint.setAlpha(255);
+            framePaint.setColorFilter(useDarkPalette ? invertFilter : null);
 
-                canvas.save();
-                canvas.translate(gameX, gameY);
-                canvas.scale(density, density);
-                canvas.drawBitmap(mainSurfaceBitmap, 0f, 0f, framePaint);
-                canvas.restore();
+            canvas.save();
+            canvas.translate(gameX, gameY);
+            canvas.scale(density, density);
+            canvas.drawBitmap(mainFrame, 0f, 0f, framePaint);
+            canvas.restore();
 
-                // Keep the score independently pinned to the top edge of the
-                // display rather than centering it vertically with the ground.
-                float scoreX = gameX
-                        + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
-                float scoreY = 6f * density;
-                canvas.save();
-                canvas.translate(scoreX, scoreY);
-                canvas.scale(density, density);
-                canvas.drawBitmap(scoreSurfaceBitmap, 0f, 0f, framePaint);
-                canvas.restore();
+            float scoreX = gameX
+                    + Math.max(0f, logicalWidth - SCORE_WIDTH) * density;
+            float scoreY = 6f * density;
+            canvas.save();
+            canvas.translate(scoreX, scoreY);
+            canvas.scale(density, density);
+            canvas.drawBitmap(scoreFrame, 0f, 0f, framePaint);
+            canvas.restore();
 
-                framePaint.setColorFilter(null);
-            }
+            framePaint.setColorFilter(null);
         }
 
         if (!runtimeError.isEmpty() && !hasRenderedFrame) {
@@ -1094,6 +1125,15 @@ public final class ChromiumV8GameView extends View
                 scoreSurfaceBitmap.recycle();
                 scoreSurfaceBitmap = null;
                 scoreSurfaceCanvas = null;
+            }
+            displayMainSnapshot = null;
+            displayScoreSnapshot = null;
+            // Do not recycle displayed snapshots while HWUI may still hold a
+            // native reference. Dropping Java references lets Android reclaim
+            // them after outstanding hardware draws complete.
+            for (int i = 0; i < SNAPSHOT_RETIRE_COUNT; i++) {
+                retiredMainSnapshots[i] = null;
+                retiredScoreSnapshots[i] = null;
             }
         }
         renderExecutor.shutdownNow();
