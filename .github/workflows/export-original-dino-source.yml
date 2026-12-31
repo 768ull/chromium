@@ -1,0 +1,79 @@
+name: Export original Chromium Dino source ZIP
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-original-dino-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out only the original Dino game files
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /components/neterror/resources/dino_game/
+            /components/neterror/resources/constants.ts
+            /components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png
+            /components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png
+            /components/neterror/resources/sounds/button-press.mp3
+            /components/neterror/resources/sounds/hit.mp3
+            /components/neterror/resources/sounds/score-reached.mp3
+            /LICENSE
+
+      - name: Package the original source and game assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find components/neterror/resources/dino_game -maxdepth 1 -type f -name '*.ts' | wc -l)" -eq 19
+          cat > LEIA-ME.txt <<EOF
+          JOGO DO DINOSSAURO — CÓDIGO-FONTE ORIGINAL
+
+          Inclui os 19 módulos TypeScript originais em components/neterror/resources/dino_game/, sem alterações, mais o constants.ts compartilhado, os dois spritesheets usados pelo jogo, os três efeitos sonoros originais e a licença do Chromium.
+
+          Repositório: https://github.com/768ull/chromium
+          Branch: main
+          Commit de origem: ${GITHUB_SHA}
+
+          Este pacote contém somente o código e os recursos do jogo do dinossauro. Não inclui o restante do Chromium nem o APK. O motor original utiliza componentes compartilhados do próprio Chromium (como assert.js e load_time_data.js), que não foram copiados por não serem exclusivos do jogo.
+
+          Consulte LICENSE para os termos de licença.
+          EOF
+
+          zip -9 -r Dino-Jogo-Original-Codigo-Fonte.zip \
+            components/neterror/resources/dino_game \
+            components/neterror/resources/constants.ts \
+            components/neterror/resources/images/default_100_percent/offline/100-offline-sprite.png \
+            components/neterror/resources/images/default_200_percent/offline/200-offline-sprite.png \
+            components/neterror/resources/sounds/button-press.mp3 \
+            components/neterror/resources/sounds/hit.mp3 \
+            components/neterror/resources/sounds/score-reached.mp3 \
+            LICENSE LEIA-ME.txt
+
+          unzip -t Dino-Jogo-Original-Codigo-Fonte.zip
+          echo "ZIP_SIZE=$(stat -c%s Dino-Jogo-Original-Codigo-Fonte.zip)" >> "$GITHUB_ENV"
+
+      - name: Publish the ZIP in GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dino-original-source-v1
+          name: Dino - Código-fonte original v1
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          body: |
+            Arquivo ZIP com o código-fonte original do jogo do dinossauro do Chromium, sem adaptações.
+
+            Inclui os 19 módulos TypeScript do Dino Runner, os spritesheets e os efeitos sonoros necessários. Não inclui o restante do Chromium nem o APK.
+          files: Dino-Jogo-Original-Codigo-Fonte.zip
+          fail_on_unmatched_files: true
