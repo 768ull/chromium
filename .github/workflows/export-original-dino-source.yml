@@ -77,3 +77,5 @@ jobs:
             Inclui os 19 módulos TypeScript do Dino Runner, os spritesheets e os efeitos sonoros necessários. Não inclui o restante do Chromium nem o APK.
           files: Dino-Jogo-Original-Codigo-Fonte.zip
           fail_on_unmatched_files: true
+
+# Re-publish the source archive from the explicit main-branch ref update.
