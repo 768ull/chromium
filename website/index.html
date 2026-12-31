@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f7f7" />
+    <meta name="description" content="Jogue o Dino Runner original do Chromium no navegador, com ou sem internet." />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Dino Runner — sempre disponível</title>
+  </head>
+  <body>
+    <div class="site-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Dino Runner início">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="brand-copy">
+            <strong>DINO RUNNER</strong>
+            <small>CHROMIUM ORIGINAL</small>
+          </span>
+        </a>
+        <div class="topbar-actions">
+          <span class="connection-pill" id="connection-state" data-state="online">
+            <span class="connection-dot"></span>
+            <span id="connection-label">Conectado</span>
+          </span>
+          <button class="install-button" id="install-button" type="button" hidden>Instalar</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro">
+          <div class="eyebrow"><span class="eyebrow-line"></span> O CLÁSSICO DO CHROME, FORA DA PÁGINA DE ERRO</div>
+          <h1>O Dino está pronto.<br /><span>Com internet ou sem ela.</span></h1>
+          <p class="intro-copy">Uma versão para navegador do jogo original do Chromium. Abra quando quiser, atravesse os obstáculos e tente bater seu recorde — mesmo sem conexão.</p>
+        </section>
+
+        <section class="game-card" aria-label="Jogo do dinossauro">
+          <div class="game-card-heading">
+            <div>
+              <span class="section-kicker">MODO CLÁSSICO</span>
+              <h2>Comece a correr</h2>
+            </div>
+            <div class="record-box">
+              <span>SEU RECORDE</span>
+              <strong id="best-score">00000</strong>
+            </div>
+          </div>
+
+          <div class="game-frame">
+            <div class="game-frame-top">
+              <span><span class="live-dot"></span> JOGO PRONTO</span>
+              <span class="frame-hint">TOQUE OU PRESSIONE ESPAÇO</span>
+            </div>
+            <div id="main-content" class="game-stage">
+              <div class="icon" aria-hidden="true"></div>
+              <img id="offline-resources-1x" class="game-sprite" src="/assets/100-offline-sprite.png" alt="" />
+              <img id="offline-resources-2x" class="game-sprite" src="/assets/200-offline-sprite.png" alt="" />
+            </div>
+            <div class="game-frame-bottom">
+              <span>O jogo começa ao pular.</span>
+              <button class="icon-button" id="fullscreen-button" type="button" aria-label="Tela cheia" title="Tela cheia">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M4 16v4h4" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="controls">
+            <div class="control-item"><kbd>ESPAÇO</kbd><span>ou toque para pular</span></div>
+            <div class="control-item"><kbd>↓</kbd><span>abaixar</span></div>
+            <div class="control-item"><kbd>ENTER</kbd><span>recomeçar</span></div>
+          </div>
+        </section>
+
+        <section class="offline-note">
+          <div class="offline-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 8.5a14.4 14.4 0 0 1 18 0M6.5 12a8.9 8.9 0 0 1 11 0M10 15.5a3.4 3.4 0 0 1 4 0M12 20h.01M3 3l18 18" /></svg>
+          </div>
+          <div>
+            <h3>Também funciona offline</h3>
+            <p id="offline-message">Na primeira visita, deixe a página carregar completamente. Ela será preparada para abrir novamente sem internet neste navegador.</p>
+          </div>
+          <span class="offline-ready" id="offline-ready">PREPARANDO</span>
+        </section>
+      </main>
+
+      <footer>
+        <span>Feito a partir do código e dos recursos originais do Dino Runner do Chromium.</span>
+        <a href="https://github.com/768ull/chromium/tree/dino-original-source-only/Dino-Jogo-Original" target="_blank" rel="noreferrer">Código-fonte original <span aria-hidden="true">↗</span></a>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

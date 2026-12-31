@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Dino Runner — Chromium original",
+  "short_name": "Dino Runner",
+  "description": "O Dino Runner original do Chromium, disponível online e offline.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f4ef",
+  "theme_color": "#f7f7f7",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
