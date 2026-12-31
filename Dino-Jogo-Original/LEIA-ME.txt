@@ -1,0 +1,12 @@
+JOGO DO DINOSSAURO — CÓDIGO-FONTE ORIGINAL
+
+Este snapshot contém somente o código do Dino Runner do Chromium e os recursos usados pelo jogo.
+
+Incluído: os 19 arquivos TypeScript originais de components/neterror/resources/dino_game/, constants.ts compartilhado, os dois spritesheets, os três efeitos sonoros e a licença do Chromium.
+
+Os blobs dos arquivos foram reutilizados diretamente do repositório original, sem modificar o conteúdo.
+Repositório de origem: https://github.com/768ull/chromium
+Branch de origem: main
+Commit de origem: 88033ef4ee5bb321ec0b0e49b31a7d1f9e3adc89
+
+O motor original espera recursos compartilhados do ambiente Chromium, como chrome://resources/js/assert.js e chrome://resources/js/load_time_data.js. Esses componentes não exclusivos do jogo não foram incluídos.
